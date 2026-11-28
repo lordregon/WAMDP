@@ -2,7 +2,9 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { INestApplication, ValidationPipe } from '@nestjs/common';
 import request from 'supertest';
 import { App } from 'supertest/types.js';
+import { vi } from 'vitest';
 import { AppModule } from '../src/app.module.js';
+import { AuditService } from '../src/audit/services/audit.service.js';
 import { TokenService } from '../src/auth/services/token.service.js';
 import { PrismaService } from '../src/database/prisma.service.js';
 
@@ -266,6 +268,141 @@ describe('User and group audit (e2e)', () => {
 
       check(await call('delete', `/assignments/${assignment.id}`), 204);
       expect(await countFor('assignment_removed', user.id)).toBe(1);
+    });
+
+    it('multi-school admin acting on School B stamps School B (never leaks into School A audit feed)', async () => {
+      const schoolB = (await prisma.school.create({ data: { name: `Test E2E Audit School B ${stamp}` } })).id;
+      try {
+        const schoolAdminRole = await prisma.role.findUniqueOrThrow({ where: { name: 'SCHOOL_ADMIN' } });
+        const studentRole = await prisma.role.findUniqueOrThrow({ where: { name: 'STUDENT' } });
+
+        const multiAdmin = await newUser('multi-admin');
+        await prisma.userAssignment.createMany({
+          data: [
+            { userId: multiAdmin.id, schoolId, roleId: schoolAdminRole.id },
+            { userId: multiAdmin.id, schoolId: schoolB, roleId: schoolAdminRole.id },
+          ],
+        });
+
+        const adminB = await newUser('admin-b');
+        await prisma.userAssignment.create({ data: { userId: adminB.id, schoolId: schoolB, roleId: schoolAdminRole.id } });
+
+        const userInB = await newUser('target-b');
+        await prisma.userAssignment.create({ data: { userId: userInB.id, schoolId: schoolB, roleId: studentRole.id } });
+
+        const invitedB = check(
+          await call('post', '/identity/users/invite', {
+            email: `e2e-audit-inv-b-${stamp}@school.edu`,
+            fullName: 'Invited B',
+            schoolId: schoolB,
+            role: 'STAFF',
+          }, multiAdmin.id),
+          201,
+        ).body as { id: string };
+
+        check(await call('patch', `/users/${userInB.id}`, { fullName: 'Edited In B' }, multiAdmin.id), 200);
+        check(await call('patch', `/users/${userInB.id}/suspend`, undefined, multiAdmin.id), 200);
+        check(
+          await call(
+            'patch',
+            `/identity/users/${userInB.id}`,
+            { status: 'ACTIVE', fullName: 'Reactivated And Renamed B' },
+            multiAdmin.id,
+          ),
+          200,
+        );
+        check(
+          await call(
+            'patch',
+            `/identity/users/${invitedB.id}/document-management`,
+            { schoolId: schoolB, granted: true },
+            multiAdmin.id,
+          ),
+          200,
+        );
+        check(
+          await call(
+            'delete',
+            `/identity/users/${invitedB.id}/document-management?schoolId=${schoolB}`,
+            undefined,
+            multiAdmin.id,
+          ),
+          200,
+        );
+        const assigneeB = await newUser('asg-b');
+        const asgB = check(
+          await call('post', '/assignments', { userId: assigneeB.id, schoolId: schoolB, role: 'STAFF' }, multiAdmin.id),
+          201,
+        ).body as { id: string };
+        check(await call('patch', `/assignments/${asgB.id}`, { role: 'CONTENT_MANAGER' }, multiAdmin.id), 200);
+        check(await call('delete', `/assignments/${asgB.id}`, undefined, multiAdmin.id), 204);
+
+        const bRows = (
+          await call('get', '/audit/events?entityType=user&limit=100', undefined, adminB.id)
+        ).body as { data: Array<{ action: string; entityId: string; schoolId: string | null }> };
+        expect(bRows.data.some((e) => e.action === 'user_invited' && e.entityId === invitedB.id && e.schoolId === schoolB)).toBe(true);
+        expect(bRows.data.some((e) => e.action === 'user_updated' && e.entityId === userInB.id && e.schoolId === schoolB)).toBe(true);
+        expect(bRows.data.some((e) => e.action === 'user_suspended' && e.entityId === userInB.id && e.schoolId === schoolB)).toBe(true);
+        expect(bRows.data.some((e) => e.action === 'user_reactivated' && e.entityId === userInB.id && e.schoolId === schoolB)).toBe(true);
+        expect(bRows.data.some((e) => e.action === 'permission_granted' && e.entityId === invitedB.id && e.schoolId === schoolB)).toBe(true);
+        expect(bRows.data.some((e) => e.action === 'permission_revoked' && e.entityId === invitedB.id && e.schoolId === schoolB)).toBe(true);
+        expect(bRows.data.some((e) => e.action === 'role_assigned' && e.entityId === assigneeB.id && e.schoolId === schoolB)).toBe(true);
+        expect(bRows.data.some((e) => e.action === 'assignment_updated' && e.entityId === assigneeB.id && e.schoolId === schoolB)).toBe(true);
+        expect(bRows.data.some((e) => e.action === 'assignment_removed' && e.entityId === assigneeB.id && e.schoolId === schoolB)).toBe(true);
+
+        // Reactivate + profile rename on the same request must keep BOTH audit events.
+        const updatedRowsInB = await rowsFor('user_updated', userInB.id);
+        expect(updatedRowsInB).toHaveLength(2);
+        expect(updatedRowsInB[1].details).toMatchObject({
+          changes: { fullName: { before: 'Edited In B', after: 'Reactivated And Renamed B' } },
+        });
+
+        const aRows = (
+          await call('get', '/audit/events?entityType=user&limit=100', undefined, schoolAdminId)
+        ).body as { data: Array<{ entityId: string }> };
+        expect(aRows.data.some((e) => e.entityId === userInB.id || e.entityId === invitedB.id || e.entityId === assigneeB.id)).toBe(false);
+      } finally {
+        await prisma.group.deleteMany({ where: { schoolId: schoolB } });
+        await prisma.school.deleteMany({ where: { id: schoolB } });
+      }
+    });
+
+    it('rejects null fields with 400 and rolls back writes cleanly on concurrent collisions or audit failures', async () => {
+      const user = await newSchoolUser('null-and-race');
+      const other = await newSchoolUser('other-email');
+      const group = check(
+        await call('post', '/groups', { schoolId, name: `E2E NullCheck ${stamp}`, type: 'class' }),
+        201,
+      ).body as { id: string };
+
+      check(await call('patch', `/users/${user.id}`, { fullName: null }), 400);
+      check(await call('patch', `/identity/users/${user.id}`, { email: null }), 400);
+      check(await call('patch', `/groups/${group.id}`, { name: null }), 400);
+
+      // Simultaneous email edit colliding with an existing user email returns 409 instead of 500.
+      const clash = await Promise.all([
+        call('patch', `/users/${user.id}`, { email: `e2e-audit-collide-${stamp}@school.edu` }),
+        call('patch', `/users/${other.id}`, { email: `e2e-audit-collide-${stamp}@school.edu` }),
+      ]);
+      expect(clash.map((r) => r.status).sort((a, b) => a - b)).toEqual([200, 409]);
+
+      // Failed audit append inside the transaction rolls back the DB change completely.
+      const spy = vi.spyOn(app.get(AuditService), 'record').mockRejectedValueOnce(new Error('Simulated audit failure'));
+      try {
+        check(await call('patch', `/users/${user.id}`, { fullName: 'Must Roll Back' }), 500);
+        const reloaded = await prisma.user.findUniqueOrThrow({ where: { id: user.id } });
+        expect(reloaded.fullName).not.toBe('Must Roll Back');
+      } finally {
+        spy.mockRestore();
+      }
+
+      const groupSpy = vi.spyOn(app.get(AuditService), 'record').mockRejectedValueOnce(new Error('Simulated audit failure'));
+      try {
+        check(await call('post', '/groups', { schoolId, name: `Rollback Group ${stamp}`, type: 'class' }), 500);
+        expect(await prisma.group.findFirst({ where: { schoolId, name: `Rollback Group ${stamp}` } })).toBeNull();
+      } finally {
+        groupSpy.mockRestore();
+      }
     });
   });
 });

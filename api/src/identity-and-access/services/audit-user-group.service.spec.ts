@@ -1,3 +1,5 @@
+import { ConflictException } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { describe, expect, it, vi } from 'vitest';
 import type { AuthenticatedUser } from '../../auth/types/authenticated-user.js';
 import { IdentityAndAccessService } from './identity-and-access.service.js';
@@ -202,6 +204,166 @@ describe('User audit (#51)', () => {
       actor: { userId: 'actor', role: 'PLATFORM_ADMIN', schoolId: 'school-a' },
       details: { schoolId: 'school-a' },
     });
+  });
+
+  it('stamps the target school (not actor.schoolId) when a multi-school admin edits, suspends, or reactivates a user in another assigned school', async () => {
+    const multiAdmin: AuthenticatedUser = {
+      id: 'multi-admin',
+      email: 'multi@school.edu',
+      fullName: 'Multi Admin',
+      status: 'ACTIVE',
+      isPlatformAdmin: false,
+      permissions: ['users:read', 'users:update', 'users:suspend'],
+      schoolIds: ['school-a', 'school-b'],
+      assignments: [
+        {
+          role: 'SCHOOL_ADMIN',
+          scope: 'school',
+          schoolId: 'school-a',
+          schoolStatus: 'active',
+          groupId: null,
+          permissions: ['users:read', 'users:update', 'users:suspend'],
+        },
+        {
+          role: 'SCHOOL_ADMIN',
+          scope: 'school',
+          schoolId: 'school-b',
+          schoolStatus: 'active',
+          groupId: null,
+          permissions: ['users:read', 'users:update', 'users:suspend'],
+        },
+      ],
+      role: 'SCHOOL_ADMIN',
+      schoolId: 'school-a',
+      sessionId: null,
+    };
+
+    const targetInB = userRow({
+      assignments: [{ schoolId: 'school-b', role: { scope: 'group' } }],
+    });
+
+    const editCase = setup();
+    editCase.prisma.user.findUnique.mockResolvedValueOnce(targetInB);
+    editCase.prisma.user.findUniqueOrThrow.mockResolvedValueOnce(targetInB);
+    editCase.prisma.user.update.mockResolvedValueOnce({ ...targetInB, fullName: 'Edited In B' });
+    await editCase.service.updateUser('user-1', { fullName: 'Edited In B' }, multiAdmin);
+    expect(editCase.audit.record.mock.calls[0][0]).toMatchObject({
+      action: 'user_updated',
+      actor: { userId: 'multi-admin', schoolId: 'school-b' },
+      details: { schoolId: 'school-b' },
+    });
+
+    const suspendCase = setup();
+    suspendCase.prisma.user.findUnique.mockResolvedValueOnce(targetInB);
+    suspendCase.prisma.user.findUniqueOrThrow.mockResolvedValueOnce(targetInB);
+    suspendCase.prisma.user.update.mockResolvedValueOnce({ ...targetInB, status: 'SUSPENDED' });
+    await suspendCase.service.suspendUser('user-1', multiAdmin);
+    expect(suspendCase.audit.record.mock.calls[0][0]).toMatchObject({
+      action: 'user_suspended',
+      actor: { userId: 'multi-admin', schoolId: 'school-b' },
+      details: { schoolId: 'school-b' },
+    });
+
+    const reactivateCase = setup();
+    const suspendedInB = userRow({ status: 'SUSPENDED', assignments: [{ schoolId: 'school-b', role: { scope: 'group' } }] });
+    reactivateCase.prisma.user.findUnique.mockResolvedValueOnce(suspendedInB);
+    reactivateCase.prisma.user.findUniqueOrThrow.mockResolvedValueOnce(suspendedInB);
+    reactivateCase.prisma.user.update.mockResolvedValueOnce({ ...suspendedInB, status: 'ACTIVE' });
+    await reactivateCase.service.reactivateUser('user-1', multiAdmin);
+    expect(reactivateCase.audit.record.mock.calls[0][0]).toMatchObject({
+      action: 'user_reactivated',
+      actor: { userId: 'multi-admin', schoolId: 'school-b' },
+      details: { schoolId: 'school-b' },
+    });
+  });
+
+  it('uses users:suspend permission when stamping target school for platform-scoped suspend/reactivate holders without users:update', async () => {
+    const suspendOnlyPlatformActor: AuthenticatedUser = {
+      id: 'suspend-only',
+      email: 'suspender@platform.edu',
+      fullName: 'Suspender',
+      status: 'ACTIVE',
+      isPlatformAdmin: false,
+      permissions: ['users:suspend'],
+      schoolIds: ['sys'],
+      assignments: [
+        {
+          role: 'CUSTOM_SUSPENDER',
+          scope: 'platform',
+          schoolId: 'sys',
+          schoolStatus: 'active',
+          groupId: null,
+          permissions: ['users:suspend'],
+        },
+      ],
+      role: 'CUSTOM_SUSPENDER',
+      schoolId: 'sys',
+      sessionId: null,
+    };
+
+    const targetInB = userRow({ assignments: [{ schoolId: 'school-b', role: { scope: 'group' } }] });
+    const { service, prisma, audit } = setup();
+    prisma.user.findUnique.mockResolvedValueOnce(targetInB);
+    prisma.user.findUniqueOrThrow.mockResolvedValueOnce(targetInB);
+    prisma.user.update.mockResolvedValueOnce({ ...targetInB, status: 'SUSPENDED' });
+
+    await service.suspendUser('user-1', suspendOnlyPlatformActor);
+
+    expect(audit.record.mock.calls[0][0]).toMatchObject({
+      action: 'user_suspended',
+      actor: { userId: 'suspend-only', schoolId: 'school-b' },
+      details: { schoolId: 'school-b' },
+    });
+  });
+
+  it('records both user_reactivated and user_updated in the same transaction when reactivating with profile edits', async () => {
+    const { service, prisma, audit } = setup();
+    prisma.user.findUnique.mockResolvedValueOnce(userRow({ status: 'SUSPENDED' }));
+    prisma.user.findUniqueOrThrow.mockResolvedValueOnce(userRow({ status: 'SUSPENDED' }));
+    prisma.user.update.mockResolvedValueOnce(userRow({ status: 'ACTIVE', fullName: 'Updated Name' }));
+
+    await service.updateUser('user-1', { status: 'ACTIVE', fullName: 'Updated Name' }, schoolAdmin);
+
+    expect(audit.record).toHaveBeenCalledTimes(2);
+    expect(audit.record.mock.calls[0][0]).toMatchObject({ action: 'user_reactivated' });
+    expect(audit.record.mock.calls[1][0]).toMatchObject({
+      action: 'user_updated',
+      details: { changes: { fullName: { before: 'Target User', after: 'Updated Name' } } },
+    });
+    expect(audit.record.mock.calls[0][1]).toBe(prisma);
+    expect(audit.record.mock.calls[1][1]).toBe(prisma);
+  });
+
+  it('records both user_suspended and user_updated atomically before revoking sessions when suspending with profile edits', async () => {
+    const { service, prisma, audit, sessions } = setup();
+    prisma.user.findUnique.mockResolvedValueOnce(userRow({ status: 'ACTIVE' }));
+    prisma.user.findUniqueOrThrow.mockResolvedValueOnce(userRow({ status: 'ACTIVE' }));
+    prisma.user.update.mockResolvedValueOnce(userRow({ status: 'SUSPENDED', fullName: 'Locked User' }));
+
+    await service.updateUser('user-1', { status: 'SUSPENDED', fullName: 'Locked User' }, schoolAdmin);
+
+    expect(audit.record).toHaveBeenCalledTimes(2);
+    expect(audit.record.mock.calls[0][0]).toMatchObject({ action: 'user_suspended' });
+    expect(audit.record.mock.calls[1][0]).toMatchObject({
+      action: 'user_updated',
+      details: { changes: { fullName: { before: 'Target User', after: 'Locked User' } } },
+    });
+    expect(sessions.revokeAllForUser).toHaveBeenCalledTimes(1);
+    expect(prisma.user.update.mock.invocationCallOrder[0]).toBeLessThan(sessions.revokeAllForUser.mock.invocationCallOrder[0]);
+  });
+
+  it('turns P2002 email collision in updateUser into 409 without recording an audit row', async () => {
+    const { service, prisma, audit } = setup();
+    prisma.user.findUnique.mockResolvedValueOnce(userRow());
+    prisma.user.findUniqueOrThrow.mockResolvedValueOnce(userRow());
+    prisma.user.update.mockRejectedValueOnce(
+      new Prisma.PrismaClientKnownRequestError('Unique constraint failed', { code: 'P2002', clientVersion: '5.22.0' }),
+    );
+
+    await expect(service.updateUser('user-1', { email: 'taken@school.edu' }, schoolAdmin)).rejects.toBeInstanceOf(
+      ConflictException,
+    );
+    expect(audit.record).not.toHaveBeenCalled();
   });
 });
 

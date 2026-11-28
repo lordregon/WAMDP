@@ -162,7 +162,7 @@ export const AuditEvents = {
     return {
       category: AuditCategory.IDENTITY_ACCESS,
       action: AuditAction.USER_INVITED,
-      actor: p.invitedBy ?? anonymous,
+      actor: actorForSubject(p.invitedBy, p.schoolId),
       entity: { type: 'user', id: p.invitedUserId },
       details: { email: p.email.trim().toLowerCase(), schoolId: p.schoolId ?? null },
       context,
@@ -297,7 +297,7 @@ export const AuditEvents = {
     return {
       category: AuditCategory.IDENTITY_ACCESS,
       action: AuditAction.ROLE_ASSIGNED,
-      actor: p.assignedBy ?? anonymous,
+      actor: targetSchoolActor(p.assignedBy, p.schoolId),
       entity: { type: 'user', id: p.userId },
       details: {
         email: p.email.trim().toLowerCase(),
@@ -539,7 +539,7 @@ export const AuditEvents = {
     return {
       category: AuditCategory.IDENTITY_ACCESS,
       action: AuditAction.PERMISSION_GRANTED,
-      actor: p.grantedBy ?? anonymous,
+      actor: targetSchoolActor(p.grantedBy, p.schoolId),
       entity: { type: 'user', id: p.userId },
       details: {
         permission: p.permission,
@@ -566,7 +566,7 @@ export const AuditEvents = {
     return {
       category: AuditCategory.IDENTITY_ACCESS,
       action: AuditAction.PERMISSION_REVOKED,
-      actor: p.revokedBy ?? anonymous,
+      actor: targetSchoolActor(p.revokedBy, p.schoolId),
       entity: { type: 'user', id: p.userId },
       details: {
         permission: p.permission,
@@ -598,7 +598,7 @@ export const AuditEvents = {
     return {
       category: AuditCategory.IDENTITY_ACCESS,
       action: AuditAction.ASSIGNMENT_UPDATED,
-      actor: p.updatedBy,
+      actor: targetSchoolActor(p.updatedBy, p.schoolId),
       entity: { type: 'user', id: p.userId },
       details: {
         assignmentId: p.assignmentId,
@@ -629,7 +629,7 @@ export const AuditEvents = {
     return {
       category: AuditCategory.IDENTITY_ACCESS,
       action: AuditAction.ASSIGNMENT_REMOVED,
-      actor: p.removedBy,
+      actor: targetSchoolActor(p.removedBy, p.schoolId),
       entity: { type: 'user', id: p.userId },
       details: {
         assignmentId: p.assignmentId,

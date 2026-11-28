@@ -399,7 +399,7 @@ export class IdentityAndAccessService {
             email: user.email,
             previousStatus: fresh.status,
             nextStatus,
-            schoolId: this.auditSchoolFor(actor, fresh.assignments.map((assignment) => assignment.schoolId)),
+            schoolId: this.auditSchoolFor(actor, fresh.assignments.map((assignment) => assignment.schoolId), 'users:suspend'),
             reactivatedBy: { userId: actor.id, role: actor.role, schoolId: actor.schoolId },
           },
           auditContext,
@@ -444,7 +444,7 @@ export class IdentityAndAccessService {
             userId: user.id,
             email: user.email,
             previousStatus: fresh.status,
-            schoolId: this.auditSchoolFor(actor, fresh.assignments.map((assignment) => assignment.schoolId)),
+            schoolId: this.auditSchoolFor(actor, fresh.assignments.map((assignment) => assignment.schoolId), 'users:suspend'),
             suspendedBy: { userId: actor.id, role: actor.role, schoolId: actor.schoolId },
           },
           auditContext,
@@ -468,15 +468,25 @@ export class IdentityAndAccessService {
   }
 
   /**
-   * The school an event about `schoolIds` belongs to: the admin's own school when they are school-scoped
-   * (they act inside it), otherwise the subject's only school, otherwise none (a platform-wide subject).
+   * The school an event about `schoolIds` belongs to: intersects the target user's schools with the
+   * admin's scoped schools when school-scoped (never assuming `actor.schoolId`), otherwise the subject's
+   * single school, or null when a user spans multiple schools (or none).
    */
-  private auditSchoolFor(actor: AuthenticatedUser, schoolIds: string[]): string | null {
-    if (schoolsWithPermission(actor, 'users:update') !== 'all') {
-      return actor.schoolId ?? schoolIds[0] ?? null;
-    }
+  private auditSchoolFor(
+    actor: AuthenticatedUser,
+    schoolIds: string[],
+    permission: 'users:update' | 'users:suspend' = 'users:update',
+  ): string | null {
     const unique = [...new Set(schoolIds.filter(Boolean))];
-    return unique.length === 1 ? unique[0] : null;
+    const actorSchools = schoolsWithPermission(actor, permission);
+    if (actorSchools === 'all') {
+      return unique.length === 1 ? unique[0] : null;
+    }
+    const inActorScope = unique.filter((schoolId) => actorSchools.includes(schoolId));
+    if (inActorScope.length === 1) {
+      return inActorScope[0];
+    }
+    return unique.length === 0 && actorSchools.length === 1 ? actorSchools[0] : null;
   }
 
   /**
@@ -527,34 +537,43 @@ export class IdentityAndAccessService {
     const data = UserMapper.fromDtoToCreateInput(dto, id, passwordHash);
     // User and school assignment together: an invited user must never exist without the
     // school they were invited into, or their school admin could not see them.
-    const created = await this.prisma.$transaction(async (tx) => {
-      const user = await tx.user.create({ data });
-      if (dto.schoolId && role) {
-        await tx.userAssignment.create({ data: { userId: user.id, schoolId: dto.schoolId, roleId: role.id } });
+    let created: Awaited<ReturnType<typeof this.prisma.user.create>>;
+    try {
+      created = await this.prisma.$transaction(async (tx) => {
+        const user = await tx.user.create({ data });
+        if (dto.schoolId && role) {
+          await tx.userAssignment.create({ data: { userId: user.id, schoolId: dto.schoolId, roleId: role.id } });
+        }
+        if (isAdmin && setupToken && setupTokenExpiresAt) {
+          const tokenHash = createHash('sha256').update(setupToken).digest('hex');
+          await tx.passwordSetupToken.create({
+            data: {
+              userId: user.id,
+              tokenHash,
+              expiresAt: setupTokenExpiresAt,
+            },
+          });
+        }
+        await this.audit.record(
+          AuditEvents.userInvited(
+            {
+              invitedUserId: user.id,
+              email: user.email,
+              schoolId: dto.schoolId ?? null,
+              invitedBy: { userId: actor.id, role: actor.role, schoolId: actor.schoolId },
+            },
+            auditContext,
+          ),
+          tx,
+        );
+        return user;
+      });
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+        throw new ConflictException(`User with email '${dto.email}' already exists`);
       }
-      if (isAdmin && setupToken && setupTokenExpiresAt) {
-        const tokenHash = createHash('sha256').update(setupToken).digest('hex');
-        await tx.passwordSetupToken.create({
-          data: {
-            userId: user.id,
-            tokenHash,
-            expiresAt: setupTokenExpiresAt,
-          },
-        });
-      }
-      return user;
-    });
-    await this.audit.record(
-      AuditEvents.userInvited(
-        {
-          invitedUserId: created.id,
-          email: created.email,
-          schoolId: dto.schoolId ?? null,
-          invitedBy: { userId: actor.id, role: actor.role, schoolId: actor.schoolId },
-        },
-        auditContext,
-      ),
-    );
+      throw error;
+    }
     return UserMapper.toEntity(created);
   }
 
@@ -608,44 +627,52 @@ export class IdentityAndAccessService {
       setupTokenExpiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000);
     }
 
-    const created = await this.prisma.$transaction(async (tx) => {
-      const user = await tx.user.create({
-        data: {
-          id,
-          email: normalizedEmail,
-          fullName: dto.fullName.trim(),
-          authProvider,
-          passwordHash: null,
-          status: 'INVITED',
-        },
-      });
-      if (dto.schoolId && role) {
-        await tx.userAssignment.create({ data: { userId: user.id, schoolId: dto.schoolId, roleId: role.id } });
-      }
-      if (isAdmin && setupToken && setupTokenExpiresAt) {
-        const tokenHash = createHash('sha256').update(setupToken).digest('hex');
-        await tx.passwordSetupToken.create({
+    let created: Awaited<ReturnType<typeof this.prisma.user.create>>;
+    try {
+      created = await this.prisma.$transaction(async (tx) => {
+        const user = await tx.user.create({
           data: {
-            userId: user.id,
-            tokenHash,
-            expiresAt: setupTokenExpiresAt,
+            id,
+            email: normalizedEmail,
+            fullName: dto.fullName.trim(),
+            authProvider,
+            passwordHash: null,
+            status: 'INVITED',
           },
         });
+        if (dto.schoolId && role) {
+          await tx.userAssignment.create({ data: { userId: user.id, schoolId: dto.schoolId, roleId: role.id } });
+        }
+        if (isAdmin && setupToken && setupTokenExpiresAt) {
+          const tokenHash = createHash('sha256').update(setupToken).digest('hex');
+          await tx.passwordSetupToken.create({
+            data: {
+              userId: user.id,
+              tokenHash,
+              expiresAt: setupTokenExpiresAt,
+            },
+          });
+        }
+        await this.audit.record(
+          AuditEvents.userInvited(
+            {
+              invitedUserId: user.id,
+              email: user.email,
+              schoolId: dto.schoolId ?? null,
+              invitedBy: { userId: actor.id, role: actor.role, schoolId: actor.schoolId },
+            },
+            auditContext,
+          ),
+          tx,
+        );
+        return user;
+      });
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+        throw new ConflictException(`User with email '${dto.email}' already exists`);
       }
-      return user;
-    });
-
-    await this.audit.record(
-      AuditEvents.userInvited(
-        {
-          invitedUserId: created.id,
-          email: created.email,
-          schoolId: dto.schoolId ?? null,
-          invitedBy: { userId: actor.id, role: actor.role, schoolId: actor.schoolId },
-        },
-        auditContext,
-      ),
-    );
+      throw error;
+    }
 
     const entity = UserMapper.toEntity(created);
     if (isAdmin && setupToken) {
@@ -746,87 +773,130 @@ export class IdentityAndAccessService {
       }
     }
 
-    const updated = await this.prisma.$transaction(async (tx) => {
-      // The before-values must be the ones this request actually saw: without the lock two concurrent
-      // PATCHes each diff against the original row and misattribute the other's change (#51 review rule,
-      // from the same finding on PATCH /schools/:id).
-      const locked = await tx.$queryRaw<Array<{ id: string; status: string }>>`
-        SELECT id, status FROM users WHERE id = ${id} FOR UPDATE
-      `;
-      if (locked.length === 0) {
-        throw new NotFoundException(`User with ID ${id} not found`);
-      }
-      const fresh = await tx.user.findUniqueOrThrow({
-        where: { id },
-        include: { assignments: { where: ACTIVE_ASSIGNMENT, select: { schoolId: true } } },
-      });
+    let result: { entity: UserEntity; delegateSuspend: boolean; revokeSessions: boolean };
+    try {
+      result = await this.prisma.$transaction(async (tx) => {
+        // The before-values must be the ones this request actually saw: without the lock two concurrent
+        // PATCHes each diff against the original row and misattribute the other's change (#51 review rule,
+        // from the same finding on PATCH /schools/:id).
+        const locked = await tx.$queryRaw<Array<{ id: string; status: string }>>`
+          SELECT id, status FROM users WHERE id = ${id} FOR UPDATE
+        `;
+        if (locked.length === 0) {
+          throw new NotFoundException(`User with ID ${id} not found`);
+        }
+        const fresh = await tx.user.findUniqueOrThrow({
+          where: { id },
+          include: { assignments: { where: ACTIVE_ASSIGNMENT, select: { schoolId: true } } },
+        });
 
-      // Lifting a suspension follows PATCH /users/:id/reactivate: back to INVITED if the invitation was never finished.
-      const status =
-        dto.status?.toUpperCase() === 'ACTIVE' && fresh.status === 'SUSPENDED'
-          ? this.statusAfterReactivation(fresh)
-          : (dto.status?.toUpperCase() as UserStatus | undefined);
-      const reactivating = status !== undefined && fresh.status === 'SUSPENDED' && !suspending;
+        // Lifting a suspension follows PATCH /users/:id/reactivate: back to INVITED if the invitation was never finished.
+        const status =
+          dto.status?.toUpperCase() === 'ACTIVE' && fresh.status === 'SUSPENDED'
+            ? this.statusAfterReactivation(fresh)
+            : (dto.status?.toUpperCase() as UserStatus | undefined);
+        const reactivating = status !== undefined && fresh.status === 'SUSPENDED' && !suspending;
+        const willSuspend = suspending && fresh.status !== 'SUSPENDED';
 
-      const changes: UserChanges = {};
-      const nextEmail = dto.email ? dto.email.trim().toLowerCase() : fresh.email;
-      if (dto.email && nextEmail !== fresh.email) changes.email = { before: fresh.email, after: nextEmail };
-      const nextFullName = dto.fullName ? dto.fullName.trim() : fresh.fullName;
-      if (dto.fullName && nextFullName !== fresh.fullName) {
-        changes.fullName = { before: fresh.fullName, after: nextFullName };
-      }
-      if (status && status !== fresh.status && !reactivating) {
-        changes.status = { before: fresh.status, after: status };
-      }
+        const changes: UserChanges = {};
+        const nextEmail = dto.email ? dto.email.trim().toLowerCase() : fresh.email;
+        if (dto.email && nextEmail !== fresh.email) changes.email = { before: fresh.email, after: nextEmail };
+        const nextFullName = dto.fullName ? dto.fullName.trim() : fresh.fullName;
+        if (dto.fullName && nextFullName !== fresh.fullName) {
+          changes.fullName = { before: fresh.fullName, after: nextFullName };
+        }
+        if (status && status !== fresh.status && !reactivating && !suspending) {
+          changes.status = { before: fresh.status, after: status };
+        }
 
-      // Nothing to write (a retried request, or a status that was already set): no write, no audit row.
-      if (Object.keys(changes).length === 0 && !reactivating) {
-        return UserMapper.toEntity(fresh);
-      }
+        const hasProfileChanges = Object.keys(changes).length > 0;
+        if (!hasProfileChanges && suspending) {
+          return { entity: UserMapper.toEntity(fresh), delegateSuspend: true, revokeSessions: false };
+        }
+        // Nothing to write (a retried request, or a status that was already set): no write, no audit row.
+        if (!hasProfileChanges && !reactivating) {
+          return { entity: UserMapper.toEntity(fresh), delegateSuspend: false, revokeSessions: false };
+        }
 
-      const saved = await tx.user.update({
-        where: { id },
-        data: {
-          ...(dto.email ? { email: nextEmail } : {}),
-          ...(dto.fullName ? { fullName: nextFullName } : {}),
-          ...(status && !suspending ? { status } : {}),
-        },
-      });
+        const saved = await tx.user.update({
+          where: { id },
+          data: {
+            ...(dto.email ? { email: nextEmail } : {}),
+            ...(dto.fullName ? { fullName: nextFullName } : {}),
+            ...(willSuspend ? { status: 'SUSPENDED' } : status && !suspending ? { status } : {}),
+          },
+        });
 
-      const schoolId = this.auditSchoolFor(actor, fresh.assignments.map((assignment) => assignment.schoolId));
-      const actorRef = { userId: actor.id, role: actor.role, schoolId: actor.schoolId };
-      await this.audit.record(
-        reactivating
-          ? AuditEvents.userReactivated(
+        const targetSchools = fresh.assignments.map((assignment) => assignment.schoolId);
+        const actorRef = { userId: actor.id, role: actor.role, schoolId: actor.schoolId };
+        if (reactivating) {
+          await this.audit.record(
+            AuditEvents.userReactivated(
               {
                 userId: saved.id,
                 email: saved.email,
                 previousStatus: fresh.status,
                 nextStatus: saved.status,
-                schoolId,
+                schoolId: this.auditSchoolFor(actor, targetSchools, 'users:suspend'),
                 reactivatedBy: actorRef,
               },
               auditContext,
-            )
-          : AuditEvents.userUpdated(
+            ),
+            tx,
+          );
+        }
+        if (willSuspend) {
+          await this.audit.record(
+            AuditEvents.userSuspended(
               {
                 userId: saved.id,
                 email: saved.email,
-                schoolId,
+                previousStatus: fresh.status,
+                schoolId: this.auditSchoolFor(actor, targetSchools, 'users:suspend'),
+                suspendedBy: actorRef,
+              },
+              auditContext,
+            ),
+            tx,
+          );
+        }
+        if (hasProfileChanges) {
+          await this.audit.record(
+            AuditEvents.userUpdated(
+              {
+                userId: saved.id,
+                email: saved.email,
+                schoolId: this.auditSchoolFor(actor, targetSchools, 'users:update'),
                 changes,
                 updatedBy: actorRef,
               },
               auditContext,
             ),
-        tx,
+            tx,
+          );
+        }
+
+        return { entity: UserMapper.toEntity(saved), delegateSuspend: false, revokeSessions: suspending };
+      });
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+        throw new ConflictException(`Email '${dto.email}' is already in use`);
+      }
+      throw error;
+    }
+
+    if (result.delegateSuspend) {
+      return this.applySuspension(id, actor, auditContext);
+    }
+    if (result.revokeSessions) {
+      await this.sessions.revokeAllForUser(
+        id,
+        'user_suspended',
+        { userId: actor.id, role: actor.role, schoolId: actor.schoolId },
+        auditContext,
       );
-
-      return UserMapper.toEntity(saved);
-    });
-
-    // The suspension keeps its documented order (status first, then revoke): it is applied after the
-    // profile part of this same request, and audits its own `user_suspended` row.
-    return suspending ? this.applySuspension(id, actor, auditContext) : updated;
+    }
+    return result.entity;
   }
 
   /**
@@ -949,11 +1019,52 @@ export class IdentityAndAccessService {
             });
           }
 
-          return {
-            changed: true as const,
-            prevRoleGrantsDocManage,
-            previousRoleName: current?.role.name ?? null,
-          };
+          if (roleGrantsDocManage && !prevRoleGrantsDocManage) {
+            await this.audit.record(
+              AuditEvents.permissionGranted(
+                {
+                  userId: target.id,
+                  email: target.email,
+                  schoolId: dto.schoolId,
+                  permission: 'documents:manage',
+                  grantedBy: { userId: actor.id, role: actor.role, schoolId: actor.schoolId },
+                },
+                auditContext,
+              ),
+              tx,
+            );
+          } else if (!roleGrantsDocManage && prevRoleGrantsDocManage) {
+            await this.audit.record(
+              AuditEvents.permissionRevoked(
+                {
+                  userId: target.id,
+                  email: target.email,
+                  schoolId: dto.schoolId,
+                  permission: 'documents:manage',
+                  revokedBy: { userId: actor.id, role: actor.role, schoolId: actor.schoolId },
+                },
+                auditContext,
+              ),
+              tx,
+            );
+          }
+
+          await this.audit.record(
+            AuditEvents.roleAssigned(
+              {
+                userId: target.id,
+                email: target.email,
+                schoolId: dto.schoolId,
+                role: role.name,
+                previousRole: current?.role.name ?? null,
+                assignedBy: { userId: actor.id, role: actor.role, schoolId: actor.schoolId },
+              },
+              auditContext,
+            ),
+            tx,
+          );
+
+          return true;
         });
       } catch (error) {
         if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2003') {
@@ -963,52 +1074,7 @@ export class IdentityAndAccessService {
       }
     })();
 
-    if (!txResult.changed) {
-      return UserMapper.toEntity(target);
-    }
-
-    if (roleGrantsDocManage && !txResult.prevRoleGrantsDocManage) {
-      await this.audit.record(
-        AuditEvents.permissionGranted(
-          {
-            userId: target.id,
-            email: target.email,
-            schoolId: dto.schoolId,
-            permission: 'documents:manage',
-            grantedBy: { userId: actor.id, role: actor.role, schoolId: actor.schoolId },
-          },
-          auditContext,
-        ),
-      );
-    } else if (!roleGrantsDocManage && txResult.prevRoleGrantsDocManage) {
-      await this.audit.record(
-        AuditEvents.permissionRevoked(
-          {
-            userId: target.id,
-            email: target.email,
-            schoolId: dto.schoolId,
-            permission: 'documents:manage',
-            revokedBy: { userId: actor.id, role: actor.role, schoolId: actor.schoolId },
-          },
-          auditContext,
-        ),
-      );
-    }
-
-    await this.audit.record(
-      AuditEvents.roleAssigned(
-        {
-          userId: target.id,
-          email: target.email,
-          schoolId: dto.schoolId,
-          role: role.name,
-          previousRole: txResult.previousRoleName,
-          assignedBy: { userId: actor.id, role: actor.role, schoolId: actor.schoolId },
-        },
-        auditContext,
-      ),
-    );
-
+    void txResult;
     return UserMapper.toEntity(target);
   }
 
@@ -1044,7 +1110,7 @@ export class IdentityAndAccessService {
 
     const target = await this.prisma.user.findUnique({
       where: { id: userId },
-      include: { assignments: { include: { role: true } } },
+      include: { assignments: { where: ACTIVE_ASSIGNMENT, include: { role: true } } },
     });
     if (!target) {
       throw new NotFoundException(`User with ID ${userId} not found`);
@@ -1081,40 +1147,53 @@ export class IdentityAndAccessService {
       return UserMapper.toEntity(target);
     }
 
-    if (existing) {
-      await this.prisma.userAssignment.update({ where: { id: existing.id }, data: { roleId: role.id } });
-    } else {
-      await this.prisma.userAssignment.create({
-        data: { userId: target.id, schoolId, roleId: role.id },
+    await this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM users WHERE id = ${target.id} FOR UPDATE`;
+      const current = await tx.userAssignment.findFirst({
+        where: { userId: target.id, schoolId, ...ACTIVE_ASSIGNMENT },
+        include: { role: true },
       });
-    }
+      if (current?.roleId === role.id) {
+        return;
+      }
 
-    await this.audit.record(
-      AuditEvents.permissionGranted(
-        {
-          userId: target.id,
-          email: target.email,
-          schoolId,
-          permission: 'documents:manage',
-          grantedBy: { userId: actor.id, role: actor.role, schoolId: actor.schoolId },
-        },
-        auditContext,
-      ),
-    );
+      if (current) {
+        await tx.userAssignment.update({ where: { id: current.id }, data: { roleId: role.id } });
+      } else {
+        await tx.userAssignment.create({
+          data: { userId: target.id, schoolId, roleId: role.id },
+        });
+      }
 
-    await this.audit.record(
-      AuditEvents.roleAssigned(
-        {
-          userId: target.id,
-          email: target.email,
-          schoolId,
-          role: role.name,
-          previousRole: existing?.role.name ?? null,
-          assignedBy: { userId: actor.id, role: actor.role, schoolId: actor.schoolId },
-        },
-        auditContext,
-      ),
-    );
+      await this.audit.record(
+        AuditEvents.permissionGranted(
+          {
+            userId: target.id,
+            email: target.email,
+            schoolId,
+            permission: 'documents:manage',
+            grantedBy: { userId: actor.id, role: actor.role, schoolId: actor.schoolId },
+          },
+          auditContext,
+        ),
+        tx,
+      );
+
+      await this.audit.record(
+        AuditEvents.roleAssigned(
+          {
+            userId: target.id,
+            email: target.email,
+            schoolId,
+            role: role.name,
+            previousRole: current?.role.name ?? null,
+            assignedBy: { userId: actor.id, role: actor.role, schoolId: actor.schoolId },
+          },
+          auditContext,
+        ),
+        tx,
+      );
+    });
 
     return UserMapper.toEntity(target);
   }
@@ -1151,7 +1230,7 @@ export class IdentityAndAccessService {
 
     const target = await this.prisma.user.findUnique({
       where: { id: userId },
-      include: { assignments: { include: { role: true } } },
+      include: { assignments: { where: ACTIVE_ASSIGNMENT, include: { role: true } } },
     });
     if (!target) {
       throw new NotFoundException(`User with ID ${userId} not found`);
@@ -1181,37 +1260,50 @@ export class IdentityAndAccessService {
       });
     }
 
-    await this.prisma.userAssignment.update({
-      where: { id: existing.id },
-      data: { roleId: staffRole.id },
+    await this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM users WHERE id = ${target.id} FOR UPDATE`;
+      const current = await tx.userAssignment.findFirst({
+        where: { userId: target.id, schoolId, ...ACTIVE_ASSIGNMENT },
+        include: { role: true },
+      });
+      if (!current || current.role.name.toUpperCase() !== 'CONTENT_MANAGER') {
+        return;
+      }
+
+      await tx.userAssignment.update({
+        where: { id: current.id },
+        data: { roleId: staffRole.id },
+      });
+
+      await this.audit.record(
+        AuditEvents.permissionRevoked(
+          {
+            userId: target.id,
+            email: target.email,
+            schoolId,
+            permission: 'documents:manage',
+            revokedBy: { userId: actor.id, role: actor.role, schoolId: actor.schoolId },
+          },
+          auditContext,
+        ),
+        tx,
+      );
+
+      await this.audit.record(
+        AuditEvents.roleAssigned(
+          {
+            userId: target.id,
+            email: target.email,
+            schoolId,
+            role: staffRole.name,
+            previousRole: current.role.name,
+            assignedBy: { userId: actor.id, role: actor.role, schoolId: actor.schoolId },
+          },
+          auditContext,
+        ),
+        tx,
+      );
     });
-
-    await this.audit.record(
-      AuditEvents.permissionRevoked(
-        {
-          userId: target.id,
-          email: target.email,
-          schoolId,
-          permission: 'documents:manage',
-          revokedBy: { userId: actor.id, role: actor.role, schoolId: actor.schoolId },
-        },
-        auditContext,
-      ),
-    );
-
-    await this.audit.record(
-      AuditEvents.roleAssigned(
-        {
-          userId: target.id,
-          email: target.email,
-          schoolId,
-          role: staffRole.name,
-          previousRole: existing.role.name,
-          assignedBy: { userId: actor.id, role: actor.role, schoolId: actor.schoolId },
-        },
-        auditContext,
-      ),
-    );
 
     return UserMapper.toEntity(target);
   }

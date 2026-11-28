@@ -213,12 +213,19 @@ export class GroupsService {
       throw new BadRequestException('Cannot delete a group of a deactivated school');
     }
 
-    const deletedAt = new Date();
-    const suffix = ` [deleted ${deletedAt.toISOString()}]`;
-    // Cut by character, not UTF-16 unit, so an emoji is never split (MySQL also counts characters).
-    const name = Array.from(group.name).slice(0, GROUP_NAME_MAX_LENGTH - suffix.length).join('') + suffix;
-
     await this.prisma.$transaction(async (tx) => {
+      await this.lockGroup(tx, id);
+      // Re-read under the lock so a concurrent PATCH rename cannot leave a stale name in the suffix or audit row.
+      const fresh =
+        (await tx.group.findFirst({
+          where: { id, deletedAt: null },
+          select: { name: true, schoolId: true, type: true },
+        })) ?? group;
+      const deletedAt = new Date();
+      const suffix = ` [deleted ${deletedAt.toISOString()}]`;
+      // Cut by character, not UTF-16 unit, so an emoji is never split (MySQL also counts characters).
+      const name = Array.from(fresh.name).slice(0, GROUP_NAME_MAX_LENGTH - suffix.length).join('') + suffix;
+
       // Conditional on deleted_at: of two simultaneous deletes, only one goes through (and logs).
       const { count } = await tx.group.updateMany({ where: { id, deletedAt: null }, data: { deletedAt, name, updatedAt: deletedAt } });
       if (count === 0) {
@@ -233,9 +240,9 @@ export class GroupsService {
         AuditEvents.groupDeleted(
           {
             groupId: id,
-            group: group.name,
-            schoolId: group.schoolId,
-            type: group.type,
+            group: fresh.name,
+            schoolId: fresh.schoolId,
+            type: fresh.type,
             memberCount,
             deletedBy: { userId: actor.id, role: actor.role, schoolId: actor.schoolId },
           },
@@ -279,6 +286,8 @@ export class GroupsService {
 
     return this.prisma.$transaction(async (tx) => {
       await this.lockGroup(tx, id);
+      const freshGroup =
+        (await tx.group.findFirst({ where: { id, deletedAt: null }, select: { name: true } })) ?? group;
       const existing = await tx.groupMember.findMany({ where: { groupId: id, userId: { in: userIds } }, select: { userId: true } });
       const existingIds = new Set(existing.map((m) => m.userId));
       const added = userIds.filter((userId) => !existingIds.has(userId));
@@ -294,7 +303,7 @@ export class GroupsService {
           AuditEvents.groupMemberAdded(
             {
               groupId: id,
-              group: group.name,
+              group: freshGroup.name,
               schoolId: group.schoolId,
               userIds: added,
               memberCount,
@@ -334,6 +343,8 @@ export class GroupsService {
 
     await this.prisma.$transaction(async (tx) => {
       await this.lockGroup(tx, id);
+      const freshGroup =
+        (await tx.group.findFirst({ where: { id, deletedAt: null }, select: { name: true } })) ?? group;
       // The count decides: of two simultaneous removals, the second finds nothing and answers 404.
       const { count } = await tx.groupMember.deleteMany({ where: { groupId: id, userId } });
       if (count === 0) {
@@ -346,7 +357,7 @@ export class GroupsService {
         AuditEvents.groupMemberRemoved(
           {
             groupId: id,
-            group: group.name,
+            group: freshGroup.name,
             schoolId: group.schoolId,
             userId,
             memberCount: await tx.groupMember.count({ where: { groupId: id } }),

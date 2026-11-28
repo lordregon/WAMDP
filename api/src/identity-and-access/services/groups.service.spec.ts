@@ -206,6 +206,7 @@ describe('GroupsService', () => {
     beforeEach(() => {
       prisma.group.findFirst.mockResolvedValue(existing());
       prisma.group.updateMany.mockResolvedValue({ count: 1 });
+      prisma.$queryRaw.mockResolvedValue([{ id: 'g1' }]);
       prisma.$transaction.mockImplementation((run: (tx: typeof prisma) => Promise<unknown>) => run(prisma));
     });
 
