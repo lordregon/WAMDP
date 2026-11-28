@@ -311,12 +311,43 @@ export const AuditEvents = {
   },
 
   /**
-   * A custom role was edited through `PATCH /roles/:id` (#45): its name, scope and/or permission set.
+   * A custom role was created through `POST /roles` (#52, section 4.5): its name, scope and permission set.
    *
-   * `previousName` / `previousScope` keep the before-values of the fields that can move, so a
-   * scope-only edit (`school` → `group`) is still readable in the trail; `addedPermissions` /
-   * `removedPermissions` carry the difference against the previous set, so a reader can tell a rename
-   * from a capability change without diffing two snapshots.
+   * `permissionsBefore` is empty by definition (the role did not exist); the full `permissionsAfter` list
+   * is stored rather than a count, so the trail shows exactly which capabilities the new role handed out.
+   */
+  roleCreated(
+    p: {
+      roleId: string;
+      role: string;
+      scope: string;
+      permissionsAfter: string[];
+      createdBy?: AuditActor | null;
+    },
+    context: AuditRequestContext,
+  ): RecordAuditEventInput {
+    return {
+      category: AuditCategory.IDENTITY_ACCESS,
+      action: AuditAction.ROLE_CREATED,
+      actor: p.createdBy ?? anonymous,
+      entity: { type: 'role', id: p.roleId },
+      details: {
+        role: p.role,
+        scope: p.scope,
+        permissionsBefore: [],
+        permissionsAfter: [...p.permissionsAfter].sort(),
+      },
+      context,
+    };
+  },
+
+  /**
+   * A custom role was edited through `PATCH /roles/:id` (#45, #52): its name, scope and/or permission set.
+   *
+   * `previousName` / `previousScope` keep the before-values of the fields that can move, so a scope-only
+   * edit is still readable in the trail. `permissionsBefore` / `permissionsAfter` are the whole sets
+   * either side of the change and `addedPermissions` / `removedPermissions` are their difference, so the
+   * permission change is readable in `details` without diffing two role snapshots (#52).
    */
   roleUpdated(
     p: {
@@ -325,7 +356,8 @@ export const AuditEvents = {
       previousName: string;
       previousScope: string;
       scope: string;
-      permissions: string[];
+      permissionsBefore: string[];
+      permissionsAfter: string[];
       addedPermissions: string[];
       removedPermissions: string[];
       updatedBy?: AuditActor | null;
@@ -342,7 +374,8 @@ export const AuditEvents = {
         previousName: p.previousName,
         previousScope: p.previousScope,
         scope: p.scope,
-        permissions: [...p.permissions].sort(),
+        permissionsBefore: [...p.permissionsBefore].sort(),
+        permissionsAfter: [...p.permissionsAfter].sort(),
         addedPermissions: [...p.addedPermissions].sort(),
         removedPermissions: [...p.removedPermissions].sort(),
       },
@@ -351,10 +384,11 @@ export const AuditEvents = {
   },
 
   /**
-   * An unused custom role was deleted (`DELETE /roles/:id`, #46).
+   * An unused custom role was deleted (`DELETE /roles/:id`, #46, #52).
    *
-   * `documentAccessRulesRemoved` counts the `document_access` rules that cascaded away with the role, so
-   * the audit trail says what the publish state of those documents lost.
+   * `permissions` is the set the role granted when it went away (the "before" side of a deletion: after
+   * it, nothing is granted). `documentAccessRulesRemoved` counts the `document_access` rules that
+   * cascaded away with the role, so the trail says what the publish state of those documents lost.
    *
    * `assignmentRecordsRemoved` counts the `user_assignments` rows the cascade removed: normally only
    * soft-deleted tombstones (a role with an active assignment is refused), kept for the mobile delta sync
@@ -365,6 +399,7 @@ export const AuditEvents = {
       roleId: string;
       role: string;
       scope: string;
+      permissions: string[];
       documentAccessRulesRemoved: number;
       assignmentRecordsRemoved: number;
       deletedBy?: AuditActor | null;
@@ -379,6 +414,7 @@ export const AuditEvents = {
       details: {
         role: p.role,
         scope: p.scope,
+        permissions: [...p.permissions].sort(),
         documentAccessRulesRemoved: p.documentAccessRulesRemoved,
         assignmentRecordsRemoved: p.assignmentRecordsRemoved,
       },

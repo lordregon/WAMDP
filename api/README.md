@@ -968,6 +968,26 @@ plus the target (`entity` = `user` or `group`, with `userId`/`groupId` and `emai
 when they have exactly one), not the actor's own: a platform admin acting on a school's group or user
 produces a row that school's admins can read, and a multi-school admin editing School B lands on School B.
 
+### Roles and their permissions (#52)
+
+Every write to a role records **one** `identity_access` row, inside the transaction that performs it, with
+the permission sets either side of the change:
+
+| Event | `details` |
+|---|---|
+| `role_created` (`POST /roles`) | `role`, `scope`, `permissionsBefore: []`, `permissionsAfter` (the codes it starts with) |
+| `role_updated` (`PATCH /roles/{id}`) | `role`, `previousName`, `previousScope`, `scope`, `permissionsBefore`, `permissionsAfter`, `addedPermissions`, `removedPermissions`; nothing is recorded when the payload changes nothing |
+| `role_deleted` (`DELETE /roles/{id}`) | `role`, `scope`, `permissions` (the set it granted when it went away, the before side), `documentAccessRulesRemoved`, `assignmentRecordsRemoved` |
+
+That is #52's “the permission difference is readable in `details`”: the two whole sets are stored and their
+difference is listed explicitly, so a rename is distinguishable from a capability change without diffing two
+role snapshots. Refused writes (base roles, unknown codes, a non-platform actor, an assigned role that cannot
+be deleted) record nothing.
+
+The per-user side of section 4.5 is covered next to it: `role_assigned` says **which user's** role changed in
+which school, and `permission_granted` / `permission_revoked` record fine-grained document-management rights
+taken from or given to one user.
+
 ### Event catalogue
 
 | Category | Action | Recorded when | Actor | Entity | `details` |
@@ -979,8 +999,9 @@ produces a row that school's admins can read, and a multi-school admin editing S
 | `authentication` | `session_revoked` | A session is revoked (admin action, suspension, token reuse) | the admin, or anonymous if automatic | `session` | `ownerUserId`, `reason` |
 | `identity_access` | `user_invited` | A user is created/invited (`POST /identity/users`) | the inviting admin | `user` | `email`, `schoolId` |
 | `identity_access` | `role_assigned` | A user's role in a school is created or replaced (`POST /assignments`, `PATCH /identity/users/{id}/role`) | the assigning admin | `user` | `email`, `schoolId`, `groupId` (`POST /assignments` only), `role`, `previousRole` |
-| `identity_access` | `role_updated` | A custom role is edited (`PATCH /roles/{id}`, #45); not recorded when nothing changes | the platform admin | `role` | `role`, `previousName`, `previousScope`, `scope`, `permissions`, `addedPermissions`, `removedPermissions` |
-| `identity_access` | `role_deleted` | An unused custom role is deleted (`DELETE /roles/{id}`, #46) | the platform admin | `role` | `role`, `scope`, `documentAccessRulesRemoved`, `assignmentRecordsRemoved` |
+| `identity_access` | `role_created` | A custom role is created (`POST /roles`, #52) | the platform admin | `role` | `role`, `scope`, `permissionsBefore: []`, `permissionsAfter` |
+| `identity_access` | `role_updated` | A custom role is edited (`PATCH /roles/{id}`, #45, #52); not recorded when nothing changes | the platform admin | `role` | `role`, `previousName`, `previousScope`, `scope`, `permissionsBefore`, `permissionsAfter`, `addedPermissions`, `removedPermissions` |
+| `identity_access` | `role_deleted` | An unused custom role is deleted (`DELETE /roles/{id}`, #46, #52) | the platform admin | `role` | `role`, `scope`, `permissions` (the set it granted), `documentAccessRulesRemoved`, `assignmentRecordsRemoved` |
 | `identity_access` | `school_created` | A school is registered (`POST /schools`) | the creating admin | `school` | `schoolId`, `school`, `before: null`, `after` (`name`, `status`, `domains`, redacted `settings`) |
 | `identity_access` | `school_updated` | A school's name, settings or allowed domains change (`PATCH /schools/{id}`); not recorded when nothing changes | the admin | `school` | `schoolId`, `school`, `changes` (`name` / `settings` / `domains`, each `{ before, after }`) |
 | `identity_access` | `school_deactivated` | A school is deactivated (`PATCH /schools/{id}/deactivate`); a repeated call that changes nothing records nothing | the platform admin | `school` | `schoolId`, `school`, `changes.status: { before, after }` |
