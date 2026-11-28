@@ -4,7 +4,7 @@
     <app-card [showHeader]="false" blockClass="dashboard-card" class="cursor-pointer" (click)="setStatusFilter(SCHOOL_STATUS_ALL)">
       <h6 class="mb-2 f-w-400 text-muted">Total Schools</h6>
       <h4 class="mb-3">
-        {{ totalSchools() }}
+        {{ overallTotal() }}
         <span class="badge bg-light-primary border border-primary">All</span>
       </h4>
       <p class="mb-0 text-muted text-sm">
@@ -138,7 +138,7 @@
                 <td colspan="4" class="text-center py-5 text-muted">
                   @if (searchTerm() || selectedStatus() !== SCHOOL_STATUS_ALL) {
                     No schools match the current filters.
-                    <button type="button" class="btn btn-link btn-sm p-0 align-baseline" (click)="clearSearch(); setStatusFilter(SCHOOL_STATUS_ALL)">
+                    <button type="button" class="btn btn-link btn-sm p-0 align-baseline" (click)="resetFilters()">
                       Clear filters
                     </button>
                   } @else {
@@ -174,7 +174,7 @@
                     }
                   </td>
                   <td class="text-end text-nowrap pe-4">
-                    @if (canEdit() || canChangeStatus()) {
+                    @if (canEditSchool(school.id) || canChangeStatus()) {
                       <div class="d-inline-block" ngbDropdown container="body" placement="bottom-end">
                         <button
                           type="button"
@@ -186,14 +186,14 @@
                           <i class="ti ti-dots-vertical f-18"></i>
                         </button>
                         <div class="dropdown-menu dropdown-menu-end shadow" ngbDropdownMenu>
-                          @if (canEdit()) {
+                          @if (canEditSchool(school.id)) {
                             <a class="dropdown-item" [routerLink]="['/admin/schools', school.id, 'edit']" ngbDropdownItem>
                               <i class="ti ti-edit text-primary me-2 f-15"></i>
                               <span>Edit School</span>
                             </a>
                           }
                           @if (canChangeStatus()) {
-                            @if (canEdit()) {
+                            @if (canEditSchool(school.id)) {
                               <div class="dropdown-divider my-1"></div>
                             }
                             @if (isDeactivated(school)) {

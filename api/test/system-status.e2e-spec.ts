@@ -18,14 +18,14 @@ describe('System status (e2e)', () => {
   let prisma: PrismaService;
   let tokens: TokenService;
   const stamp = Date.now();
+  let testSchoolId: string;
   const created: { userIds: string[] } = { userIds: [] };
 
   const http = () => request(app.getHttpServer());
   const bearer = async (userId: string) => `Bearer ${(await tokens.issueAccessToken(userId)).accessToken}`;
 
-  /** A user with one assignment in a demo school, so the login and the guards behave like production. */
+  /** A user with one assignment in the test school, so the login and the guards behave like production. */
   const newUser = async (email: string, roleName: string): Promise<string> => {
-    const school = await prisma.school.findFirstOrThrow({ where: { name: 'Demo School A' } });
     const role = await prisma.role.findUniqueOrThrow({ where: { name: roleName } });
     const user = await prisma.user.create({
       data: {
@@ -33,7 +33,7 @@ describe('System status (e2e)', () => {
         fullName: `E2E ${roleName}`,
         status: 'ACTIVE',
         passwordHash: 'hash-set-later',
-        assignments: { create: { schoolId: school.id, roleId: role.id } },
+        assignments: { create: { schoolId: testSchoolId, roleId: role.id } },
       },
     });
     created.userIds.push(user.id);
@@ -47,11 +47,15 @@ describe('System status (e2e)', () => {
     await app.init();
     prisma = app.get(PrismaService);
     tokens = app.get(TokenService);
+    testSchoolId = (await prisma.school.create({ data: { name: `Test E2E System School ${stamp}` } })).id;
   });
 
   afterAll(async () => {
     await prisma.userAssignment.deleteMany({ where: { userId: { in: created.userIds } } });
     await prisma.user.deleteMany({ where: { id: { in: created.userIds } } });
+    if (testSchoolId) {
+      await prisma.school.deleteMany({ where: { id: testSchoolId } });
+    }
     await app.close();
   });
 

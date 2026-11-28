@@ -51,6 +51,10 @@ export type FieldChange = { before: unknown; after: unknown };
 /** The fields a school or domain change actually touched, keyed by field name. */
 export type SchoolChanges = Record<string, FieldChange>;
 
+/** The fields a user or group edit actually touched, keyed by field name. */
+export type UserChanges = Record<string, FieldChange>;
+export type GroupChanges = Record<string, FieldChange>;
+
 const anonymous: AuditActor = { userId: null, role: null, schoolId: null };
 
 /**
@@ -63,6 +67,14 @@ function targetSchoolActor(actor: AuditActor | null | undefined, schoolId: strin
     role: actor?.role ?? null,
     schoolId,
   };
+}
+
+/**
+ * Same idea for an event whose subject may not have a single school (a user with several, a platform
+ * role): stamp the known school when there is one, otherwise keep the actor's own school.
+ */
+function actorForSubject(actor: AuditActor | null | undefined, schoolId?: string | null): AuditActor {
+  return schoolId ? targetSchoolActor(actor, schoolId) : (actor ?? anonymous);
 }
 
 export const AuditEvents = {
@@ -150,9 +162,103 @@ export const AuditEvents = {
     return {
       category: AuditCategory.IDENTITY_ACCESS,
       action: AuditAction.USER_INVITED,
-      actor: p.invitedBy ?? anonymous,
+      actor: actorForSubject(p.invitedBy, p.schoolId),
       entity: { type: 'user', id: p.invitedUserId },
       details: { email: p.email.trim().toLowerCase(), schoolId: p.schoolId ?? null },
+      context,
+    };
+  },
+
+  /**
+   * A user's profile or status was edited (`PATCH /users/:id`, #51, §4.5).
+   *
+   * `changes` holds only the fields that moved, each as `{ before, after }` (`fullName`, `email`,
+   * `status`); the caller records nothing at all when the payload changes nothing. Status transitions have
+   * their own events (`user_suspended` / `user_reactivated`), so this one never carries `status` alone.
+   *
+   * `schoolId` is passed to `targetSchoolActor`, so a school admin sees the row (and a platform admin's
+   * action on that school's user does not land on the platform pseudo-school).
+   */
+  userUpdated(
+    p: {
+      userId: string;
+      email: string;
+      schoolId?: string | null;
+      changes: UserChanges;
+      updatedBy?: AuditActor | null;
+    },
+    context: AuditRequestContext,
+  ): RecordAuditEventInput {
+    return {
+      category: AuditCategory.IDENTITY_ACCESS,
+      action: AuditAction.USER_UPDATED,
+      actor: actorForSubject(p.updatedBy, p.schoolId),
+      entity: { type: 'user', id: p.userId },
+      details: {
+        userId: p.userId,
+        email: p.email.trim().toLowerCase(),
+        schoolId: p.schoolId ?? null,
+        changes: p.changes,
+      },
+      context,
+    };
+  },
+
+  /**
+   * A user was suspended (`PATCH /users/:id/suspend`, #51, §4.5): the account is blocked and its sessions
+   * are revoked (each revocation is its own `session_revoked` row).
+   */
+  userSuspended(
+    p: {
+      userId: string;
+      email: string;
+      previousStatus: string;
+      schoolId?: string | null;
+      suspendedBy?: AuditActor | null;
+    },
+    context: AuditRequestContext,
+  ): RecordAuditEventInput {
+    return {
+      category: AuditCategory.IDENTITY_ACCESS,
+      action: AuditAction.USER_SUSPENDED,
+      actor: actorForSubject(p.suspendedBy, p.schoolId),
+      entity: { type: 'user', id: p.userId },
+      details: {
+        userId: p.userId,
+        email: p.email.trim().toLowerCase(),
+        schoolId: p.schoolId ?? null,
+        changes: { status: { before: p.previousStatus, after: 'SUSPENDED' } },
+      },
+      context,
+    };
+  },
+
+  /**
+   * A suspended user was reactivated (`PATCH /users/:id/reactivate`, #51, §4.5). `nextStatus` is `ACTIVE`,
+   * or `INVITED` when the suspension hit a user who never finished the invitation.
+   */
+  userReactivated(
+    p: {
+      userId: string;
+      email: string;
+      previousStatus: string;
+      nextStatus: string;
+      schoolId?: string | null;
+      reactivatedBy?: AuditActor | null;
+    },
+    context: AuditRequestContext,
+  ): RecordAuditEventInput {
+    return {
+      category: AuditCategory.IDENTITY_ACCESS,
+      action: AuditAction.USER_REACTIVATED,
+      actor: actorForSubject(p.reactivatedBy, p.schoolId),
+      entity: { type: 'user', id: p.userId },
+      details: {
+        userId: p.userId,
+        email: p.email.trim().toLowerCase(),
+        schoolId: p.schoolId ?? null,
+        changes: { status: { before: p.previousStatus, after: p.nextStatus } },
+      },
       context,
     };
   },
@@ -191,7 +297,7 @@ export const AuditEvents = {
     return {
       category: AuditCategory.IDENTITY_ACCESS,
       action: AuditAction.ROLE_ASSIGNED,
-      actor: p.assignedBy ?? anonymous,
+      actor: targetSchoolActor(p.assignedBy, p.schoolId),
       entity: { type: 'user', id: p.userId },
       details: {
         email: p.email.trim().toLowerCase(),
@@ -205,12 +311,43 @@ export const AuditEvents = {
   },
 
   /**
-   * A custom role was edited through `PATCH /roles/:id` (#45): its name, scope and/or permission set.
+   * A custom role was created through `POST /roles` (#52, section 4.5): its name, scope and permission set.
    *
-   * `previousName` / `previousScope` keep the before-values of the fields that can move, so a
-   * scope-only edit (`school` → `group`) is still readable in the trail; `addedPermissions` /
-   * `removedPermissions` carry the difference against the previous set, so a reader can tell a rename
-   * from a capability change without diffing two snapshots.
+   * `permissionsBefore` is empty by definition (the role did not exist); the full `permissionsAfter` list
+   * is stored rather than a count, so the trail shows exactly which capabilities the new role handed out.
+   */
+  roleCreated(
+    p: {
+      roleId: string;
+      role: string;
+      scope: string;
+      permissionsAfter: string[];
+      createdBy?: AuditActor | null;
+    },
+    context: AuditRequestContext,
+  ): RecordAuditEventInput {
+    return {
+      category: AuditCategory.IDENTITY_ACCESS,
+      action: AuditAction.ROLE_CREATED,
+      actor: p.createdBy ?? anonymous,
+      entity: { type: 'role', id: p.roleId },
+      details: {
+        role: p.role,
+        scope: p.scope,
+        permissionsBefore: [],
+        permissionsAfter: [...p.permissionsAfter].sort(),
+      },
+      context,
+    };
+  },
+
+  /**
+   * A custom role was edited through `PATCH /roles/:id` (#45, #52): its name, scope and/or permission set.
+   *
+   * `previousName` / `previousScope` keep the before-values of the fields that can move, so a scope-only
+   * edit is still readable in the trail. `permissionsBefore` / `permissionsAfter` are the whole sets
+   * either side of the change and `addedPermissions` / `removedPermissions` are their difference, so the
+   * permission change is readable in `details` without diffing two role snapshots (#52).
    */
   roleUpdated(
     p: {
@@ -219,7 +356,8 @@ export const AuditEvents = {
       previousName: string;
       previousScope: string;
       scope: string;
-      permissions: string[];
+      permissionsBefore: string[];
+      permissionsAfter: string[];
       addedPermissions: string[];
       removedPermissions: string[];
       updatedBy?: AuditActor | null;
@@ -236,7 +374,8 @@ export const AuditEvents = {
         previousName: p.previousName,
         previousScope: p.previousScope,
         scope: p.scope,
-        permissions: [...p.permissions].sort(),
+        permissionsBefore: [...p.permissionsBefore].sort(),
+        permissionsAfter: [...p.permissionsAfter].sort(),
         addedPermissions: [...p.addedPermissions].sort(),
         removedPermissions: [...p.removedPermissions].sort(),
       },
@@ -245,10 +384,11 @@ export const AuditEvents = {
   },
 
   /**
-   * An unused custom role was deleted (`DELETE /roles/:id`, #46).
+   * An unused custom role was deleted (`DELETE /roles/:id`, #46, #52).
    *
-   * `documentAccessRulesRemoved` counts the `document_access` rules that cascaded away with the role, so
-   * the audit trail says what the publish state of those documents lost.
+   * `permissions` is the set the role granted when it went away (the "before" side of a deletion: after
+   * it, nothing is granted). `documentAccessRulesRemoved` counts the `document_access` rules that
+   * cascaded away with the role, so the trail says what the publish state of those documents lost.
    *
    * `assignmentRecordsRemoved` counts the `user_assignments` rows the cascade removed: normally only
    * soft-deleted tombstones (a role with an active assignment is refused), kept for the mobile delta sync
@@ -259,6 +399,7 @@ export const AuditEvents = {
       roleId: string;
       role: string;
       scope: string;
+      permissions: string[];
       documentAccessRulesRemoved: number;
       assignmentRecordsRemoved: number;
       deletedBy?: AuditActor | null;
@@ -273,6 +414,7 @@ export const AuditEvents = {
       details: {
         role: p.role,
         scope: p.scope,
+        permissions: [...p.permissions].sort(),
         documentAccessRulesRemoved: p.documentAccessRulesRemoved,
         assignmentRecordsRemoved: p.assignmentRecordsRemoved,
       },
@@ -433,7 +575,7 @@ export const AuditEvents = {
     return {
       category: AuditCategory.IDENTITY_ACCESS,
       action: AuditAction.PERMISSION_GRANTED,
-      actor: p.grantedBy ?? anonymous,
+      actor: targetSchoolActor(p.grantedBy, p.schoolId),
       entity: { type: 'user', id: p.userId },
       details: {
         permission: p.permission,
@@ -460,7 +602,7 @@ export const AuditEvents = {
     return {
       category: AuditCategory.IDENTITY_ACCESS,
       action: AuditAction.PERMISSION_REVOKED,
-      actor: p.revokedBy ?? anonymous,
+      actor: targetSchoolActor(p.revokedBy, p.schoolId),
       entity: { type: 'user', id: p.userId },
       details: {
         permission: p.permission,
@@ -492,7 +634,7 @@ export const AuditEvents = {
     return {
       category: AuditCategory.IDENTITY_ACCESS,
       action: AuditAction.ASSIGNMENT_UPDATED,
-      actor: p.updatedBy,
+      actor: targetSchoolActor(p.updatedBy, p.schoolId),
       entity: { type: 'user', id: p.userId },
       details: {
         assignmentId: p.assignmentId,
@@ -523,7 +665,7 @@ export const AuditEvents = {
     return {
       category: AuditCategory.IDENTITY_ACCESS,
       action: AuditAction.ASSIGNMENT_REMOVED,
-      actor: p.removedBy,
+      actor: targetSchoolActor(p.removedBy, p.schoolId),
       entity: { type: 'user', id: p.userId },
       details: {
         assignmentId: p.assignmentId,
@@ -531,6 +673,150 @@ export const AuditEvents = {
         schoolId: p.schoolId,
         role: p.role,
         groupId: p.groupId,
+      },
+      context,
+    };
+  },
+
+  /**
+   * A group (class, department, team) was created (`POST /groups`, #51, §4.5). The school is stamped on
+   * the row, so that school's admins can read it.
+   */
+  groupCreated(
+    p: {
+      groupId: string;
+      group: string;
+      schoolId: string;
+      type: string;
+      createdBy?: AuditActor | null;
+    },
+    context: AuditRequestContext,
+  ): RecordAuditEventInput {
+    return {
+      category: AuditCategory.IDENTITY_ACCESS,
+      action: AuditAction.GROUP_CREATED,
+      actor: targetSchoolActor(p.createdBy, p.schoolId),
+      entity: { type: 'group', id: p.groupId },
+      details: { groupId: p.groupId, group: p.group, schoolId: p.schoolId, type: p.type },
+      context,
+    };
+  },
+
+  /** A group's name or type was edited (`PATCH /groups/:id`, #51); nothing is recorded for a no-op edit. */
+  groupUpdated(
+    p: {
+      groupId: string;
+      group: string;
+      schoolId: string;
+      type: string;
+      changes: GroupChanges;
+      updatedBy?: AuditActor | null;
+    },
+    context: AuditRequestContext,
+  ): RecordAuditEventInput {
+    return {
+      category: AuditCategory.IDENTITY_ACCESS,
+      action: AuditAction.GROUP_UPDATED,
+      actor: targetSchoolActor(p.updatedBy, p.schoolId),
+      entity: { type: 'group', id: p.groupId },
+      details: {
+        groupId: p.groupId,
+        group: p.group,
+        schoolId: p.schoolId,
+        type: p.type,
+        changes: p.changes,
+      },
+      context,
+    };
+  },
+
+  /**
+   * A group was deleted (`DELETE /groups/:id`, #51, soft delete). `memberCount` is the number of members
+   * whose membership rows the delete removed, so the trail says who lost the group.
+   */
+  groupDeleted(
+    p: {
+      groupId: string;
+      group: string;
+      schoolId: string;
+      type: string;
+      memberCount: number;
+      deletedBy?: AuditActor | null;
+    },
+    context: AuditRequestContext,
+  ): RecordAuditEventInput {
+    return {
+      category: AuditCategory.IDENTITY_ACCESS,
+      action: AuditAction.GROUP_DELETED,
+      actor: targetSchoolActor(p.deletedBy, p.schoolId),
+      entity: { type: 'group', id: p.groupId },
+      details: {
+        groupId: p.groupId,
+        group: p.group,
+        schoolId: p.schoolId,
+        type: p.type,
+        memberCount: p.memberCount,
+      },
+      context,
+    };
+  },
+
+  /**
+   * Members were added to a group (`POST /groups/:id/members`, #51): **one** row per request, listing the
+   * users that were actually added (users already in the group are skipped and not listed). `memberCount`
+   * is the size after the change.
+   */
+  groupMemberAdded(
+    p: {
+      groupId: string;
+      group: string;
+      schoolId: string;
+      userIds: string[];
+      memberCount: number;
+      addedBy?: AuditActor | null;
+    },
+    context: AuditRequestContext,
+  ): RecordAuditEventInput {
+    return {
+      category: AuditCategory.IDENTITY_ACCESS,
+      action: AuditAction.GROUP_MEMBER_ADDED,
+      actor: targetSchoolActor(p.addedBy, p.schoolId),
+      entity: { type: 'group', id: p.groupId },
+      details: {
+        groupId: p.groupId,
+        group: p.group,
+        schoolId: p.schoolId,
+        userIds: [...p.userIds].sort(),
+        addedCount: p.userIds.length,
+        memberCount: p.memberCount,
+      },
+      context,
+    };
+  },
+
+  /** A member was removed from a group (`DELETE /groups/:id/members/:userId`, #51). */
+  groupMemberRemoved(
+    p: {
+      groupId: string;
+      group: string;
+      schoolId: string;
+      userId: string;
+      memberCount: number;
+      removedBy?: AuditActor | null;
+    },
+    context: AuditRequestContext,
+  ): RecordAuditEventInput {
+    return {
+      category: AuditCategory.IDENTITY_ACCESS,
+      action: AuditAction.GROUP_MEMBER_REMOVED,
+      actor: targetSchoolActor(p.removedBy, p.schoolId),
+      entity: { type: 'group', id: p.groupId },
+      details: {
+        groupId: p.groupId,
+        group: p.group,
+        schoolId: p.schoolId,
+        userId: p.userId,
+        memberCount: p.memberCount,
       },
       context,
     };

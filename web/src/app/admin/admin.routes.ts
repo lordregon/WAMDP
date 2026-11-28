@@ -46,7 +46,7 @@ export const adminRoutes: Routes = [
       {
         // #54: creating a school is platform-only (`POST /schools` needs `schools:create`).
         path: 'schools/new',
-        canActivate: [portalPermissionGuard('schools:create')],
+        canActivate: [apiPermissionGuard('schools:create')],
         data: {
           sectionId: 'schools',
           title: 'New School',
@@ -60,7 +60,7 @@ export const adminRoutes: Routes = [
       {
         // #54: a school admin may edit their own school (`PATCH /schools/{id}` needs `schools:update`).
         path: 'schools/:id/edit',
-        canActivate: [portalPermissionGuard('schools:update')],
+        canActivate: [apiPermissionGuard('schools:update')],
         data: {
           sectionId: 'schools',
           title: 'Edit School',

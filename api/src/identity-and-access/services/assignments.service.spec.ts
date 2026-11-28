@@ -88,6 +88,7 @@ describe('AssignmentsService', () => {
           action: 'role_assigned',
           details: expect.objectContaining({ schoolId: 'school-a', groupId: null, role: 'STAFF', previousRole: null }),
         }),
+        tx,
       );
     });
 
@@ -279,6 +280,7 @@ describe('AssignmentsService', () => {
             previousGroupId: 'group-1',
           }),
         }),
+        tx,
       );
     });
 
@@ -486,6 +488,7 @@ describe('AssignmentsService', () => {
             groupId: 'group-1',
           },
         }),
+        tx,
       );
     });
 
