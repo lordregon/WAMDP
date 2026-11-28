@@ -222,4 +222,45 @@ describe('SchoolListComponent (#53)', () => {
 
     expect(component.scopedSchoolName()).toBe('All assigned schools (2)');
   });
+
+  it('scopes edit and create actions per school for multi-school admins', () => {
+    session.setUser({
+      id: 'multi-admin',
+      email: 'multi@school.edu',
+      fullName: 'Multi Admin',
+      status: 'ACTIVE',
+      role: 'SCHOOL_ADMIN',
+      permissions: ['schools:read', 'schools:update'],
+      schoolIds: ['school-1', 'school-2'],
+      schools: [
+        { id: 'school-1', name: 'School 1', status: 'active' },
+        { id: 'school-2', name: 'School 2', status: 'active' }
+      ],
+      isPlatformAdmin: false,
+      assignments: [
+        {
+          role: 'SCHOOL_ADMIN',
+          scope: 'school',
+          schoolId: 'school-1',
+          schoolName: 'School 1',
+          schoolStatus: 'active',
+          groupId: null,
+          permissions: ['schools:read', 'schools:update']
+        },
+        {
+          role: 'VIEWER',
+          scope: 'school',
+          schoolId: 'school-2',
+          schoolName: 'School 2',
+          schoolStatus: 'active',
+          groupId: null,
+          permissions: ['schools:read']
+        }
+      ]
+    });
+
+    expect(component.canCreate()).toBe(false);
+    expect(component.canEditSchool('school-1')).toBe(true);
+    expect(component.canEditSchool('school-2')).toBe(false);
+  });
 });

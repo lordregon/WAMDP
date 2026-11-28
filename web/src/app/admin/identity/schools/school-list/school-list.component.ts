@@ -2,12 +2,14 @@ import { CommonModule } from '@angular/common';
 import { Component, DestroyRef, OnInit, computed, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
+import { RouterLink } from '@angular/router';
 import { NgbDropdownModule } from '@ng-bootstrap/ng-bootstrap';
 import { GoeyToastService } from 'goey-toast-angular';
 import { EMPTY, Subject, catchError, forkJoin, switchMap } from 'rxjs';
 import { CardComponent } from '../../../theme/shared/components/card/card.component';
 import { ConfirmationModalComponent } from '../../users/components/confirmation-modal/confirmation-modal.component';
 import { PortalSessionService } from '../../services/portal-session.service';
+import { sessionGrantsInSchool } from '../../../documents/shared/api-permissions.util';
 import {
   PaginatedSchools,
   SCHOOL_STATUS_ACTIVE,
@@ -27,7 +29,7 @@ import { SchoolManagementService } from '../services/school-management.service';
 @Component({
   selector: 'app-school-list',
   standalone: true,
-  imports: [CommonModule, FormsModule, CardComponent, ConfirmationModalComponent, NgbDropdownModule],
+  imports: [CommonModule, FormsModule, RouterLink, CardComponent, ConfirmationModalComponent, NgbDropdownModule],
   templateUrl: './school-list.component.html',
   styleUrls: ['./school-list.component.scss']
 })
@@ -73,6 +75,12 @@ export class SchoolListComponent implements OnInit {
   /** Platform-only, exactly like `PATCH /schools/{id}/deactivate|reactivate` (`schools:delete`). */
   readonly canChangeStatus = computed<boolean>(() => this.session.hasPermission('schools:delete'));
 
+  /** `schools:update` (`PATCH /schools/{id}`): the platform admin, or a school admin on their own school. */
+  readonly canEdit = computed<boolean>(() => this.session.hasPermission('schools:update'));
+
+  /** `POST /schools` is platform-only (`schools:create`), so the "New school" button is too (#54). */
+  readonly canCreate = computed<boolean>(() => this.session.hasPermission('schools:create'));
+
   /** School admins read their own school(s) only: the badge makes that explicit. */
   readonly scopedSchoolName = computed<string | null>(() => {
     if (this.session.isPlatformAdmin()) return null;
@@ -82,6 +90,10 @@ export class SchoolListComponent implements OnInit {
     }
     return this.session.activeSchoolName();
   });
+
+  canEditSchool(schoolId: string): boolean {
+    return sessionGrantsInSchool(this.session, schoolId, 'schools:update');
+  }
 
   private readonly loadTrigger$ = new Subject<void>();
   private readonly countersTrigger$ = new Subject<void>();

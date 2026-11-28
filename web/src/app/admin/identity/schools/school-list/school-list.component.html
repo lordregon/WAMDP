@@ -93,6 +93,12 @@
             Deactivated
           </button>
         </div>
+        @if (canCreate()) {
+          <a routerLink="/admin/schools/new" class="btn btn-sm btn-primary">
+            <i class="ti ti-plus me-1"></i>
+            New school
+          </a>
+        }
       </div>
     </div>
 
@@ -168,7 +174,7 @@
                     }
                   </td>
                   <td class="text-end text-nowrap pe-4">
-                    @if (canChangeStatus()) {
+                    @if (canEditSchool(school.id) || canChangeStatus()) {
                       <div class="d-inline-block" ngbDropdown container="body" placement="bottom-end">
                         <button
                           type="button"
@@ -180,16 +186,27 @@
                           <i class="ti ti-dots-vertical f-18"></i>
                         </button>
                         <div class="dropdown-menu dropdown-menu-end shadow" ngbDropdownMenu>
-                          @if (isDeactivated(school)) {
-                            <button type="button" class="dropdown-item text-success" (click)="openReactivateModal(school, $event)" ngbDropdownItem>
-                              <i class="ti ti-check text-success me-2 f-15"></i>
-                              <span>Reactivate School</span>
-                            </button>
-                          } @else {
-                            <button type="button" class="dropdown-item text-danger" (click)="openDeactivateModal(school, $event)" ngbDropdownItem>
-                              <i class="ti ti-ban text-danger me-2 f-15"></i>
-                              <span>Deactivate School</span>
-                            </button>
+                          @if (canEditSchool(school.id)) {
+                            <a class="dropdown-item" [routerLink]="['/admin/schools', school.id, 'edit']" ngbDropdownItem>
+                              <i class="ti ti-edit text-primary me-2 f-15"></i>
+                              <span>Edit School</span>
+                            </a>
+                          }
+                          @if (canChangeStatus()) {
+                            @if (canEditSchool(school.id)) {
+                              <div class="dropdown-divider my-1"></div>
+                            }
+                            @if (isDeactivated(school)) {
+                              <button type="button" class="dropdown-item text-success" (click)="openReactivateModal(school, $event)" ngbDropdownItem>
+                                <i class="ti ti-check text-success me-2 f-15"></i>
+                                <span>Reactivate School</span>
+                              </button>
+                            } @else {
+                              <button type="button" class="dropdown-item text-danger" (click)="openDeactivateModal(school, $event)" ngbDropdownItem>
+                                <i class="ti ti-ban text-danger me-2 f-15"></i>
+                                <span>Deactivate School</span>
+                              </button>
+                            }
                           }
                         </div>
                       </div>
