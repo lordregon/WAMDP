@@ -78,6 +78,18 @@ export const adminRoutes: Routes = [
           import('./identity/users/user-list/user-list.component').then((c) => c.UserListComponent)
       },
       {
+        // #58: how a new person joins the application (needs users:invite).
+        path: 'users/invite',
+        canActivate: [portalPermissionGuard('users:invite')],
+        data: {
+          sectionId: 'users',
+          title: 'Invite a User',
+          description: 'Invite a person into a school, with a role and an optional group.'
+        },
+        loadComponent: () =>
+          import('./identity/users/user-invite/user-invite.component').then((c) => c.UserInviteComponent)
+      },
+      {
         path: 'users/:id',
         canActivate: [portalPermissionGuard(PERMISSION_MENU_MAP['users'])],
         loadComponent: () =>

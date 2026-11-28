@@ -104,6 +104,12 @@
             {{ session.activeSchoolName() }}
           </span>
         }
+        @if (canInvite()) {
+          <a routerLink="/admin/users/invite" class="btn btn-sm btn-primary" id="invite-user">
+            <i class="ti ti-user-plus me-1"></i>
+            Invite user
+          </a>
+        }
       </div>
       <div class="d-flex align-items-center gap-2 flex-wrap">
         @if (session.isPlatformAdmin()) {

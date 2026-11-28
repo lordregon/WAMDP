@@ -550,6 +550,83 @@ describe('User Invitation E2E (Issue #9)', () => {
     });
   });
 
+  describe('Optional group on the invitation (#58)', () => {
+    let groupAId: string;
+    let groupBId: string;
+
+    beforeAll(async () => {
+      const groupA = await prisma.group.create({
+        data: { schoolId: schoolAId, name: `Invite E2E Group A ${stamp}`, type: 'class' },
+      });
+      const groupB = await prisma.group.create({
+        data: { schoolId: schoolBId, name: `Invite E2E Group B ${stamp}`, type: 'class' },
+      });
+      groupAId = groupA.id;
+      groupBId = groupB.id;
+    });
+
+    afterAll(async () => {
+      await prisma.group.deleteMany({ where: { name: { contains: `Invite E2E Group` } } });
+    });
+
+    it('puts the invited user in the group through their school assignment', async () => {
+      const email = `invite-group-${stamp}@school-a-${stamp}.edu`;
+      const res = await request(app.getHttpServer())
+        .post('/identity/users/invite')
+        .set('Authorization', `Bearer ${schoolAdminAToken}`)
+        .send({ email, fullName: 'Grouped Student', schoolId: schoolAId, role: 'STUDENT', groupId: groupAId })
+        .expect(201);
+
+      const assignment = await prisma.userAssignment.findFirst({
+        where: { userId: res.body.id, schoolId: schoolAId, deletedAt: null },
+      });
+      expect(assignment?.groupId).toBe(groupAId);
+
+      // The audit row names the group, so the trail says which group the invitation added the user to.
+      const audit = await prisma.auditEvent.findFirst({
+        where: { action: 'user_invited', entityId: res.body.id },
+      });
+      expect((audit?.details as { groupId?: string } | null)?.groupId).toBe(groupAId);
+    });
+
+    it("refuses a group of another school with 400, creating nothing", async () => {
+      const email = `invite-cross-group-${stamp}@school-a-${stamp}.edu`;
+      await request(app.getHttpServer())
+        .post('/identity/users/invite')
+        .set('Authorization', `Bearer ${schoolAdminAToken}`)
+        .send({ email, fullName: 'Cross Group', schoolId: schoolAId, role: 'STUDENT', groupId: groupBId })
+        .expect(400);
+
+      expect(await prisma.user.findUnique({ where: { email } })).toBeNull();
+    });
+
+    it('answers 404 for an unknown or deleted group', async () => {
+      await request(app.getHttpServer())
+        .post('/identity/users/invite')
+        .set('Authorization', `Bearer ${schoolAdminAToken}`)
+        .send({
+          email: `invite-unknown-group-${stamp}@school-a-${stamp}.edu`,
+          fullName: 'Unknown Group',
+          schoolId: schoolAId,
+          role: 'STUDENT',
+          groupId: '00000000-0000-4000-8000-000000000000',
+        })
+        .expect(404);
+    });
+
+    it('refuses a group without a school, since the group belongs to one', async () => {
+      await request(app.getHttpServer())
+        .post('/identity/users/invite')
+        .set('Authorization', `Bearer ${platformAdminToken}`)
+        .send({
+          email: `invite-no-school-${stamp}@school-a-${stamp}.edu`,
+          fullName: 'No School',
+          groupId: groupAId,
+        })
+        .expect(400);
+    });
+  });
+
   describe('Audit Logging', () => {
     it('creates tamper-evident audit event identity_access/user_invited', async () => {
       const email = `audit-test-invite-e2e-${stamp}@school-a-${stamp}.edu`;

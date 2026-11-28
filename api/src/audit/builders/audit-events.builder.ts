@@ -144,7 +144,14 @@ export const AuditEvents = {
   },
 
   userInvited(
-    p: { invitedUserId: string; email: string; schoolId?: string | null; invitedBy?: AuditActor | null },
+    p: {
+      invitedUserId: string;
+      email: string;
+      schoolId?: string | null;
+      /** Group the invited user joined, when the invitation named one (#58). */
+      groupId?: string | null;
+      invitedBy?: AuditActor | null;
+    },
     context: AuditRequestContext,
   ): RecordAuditEventInput {
     return {
@@ -152,7 +159,7 @@ export const AuditEvents = {
       action: AuditAction.USER_INVITED,
       actor: p.invitedBy ?? anonymous,
       entity: { type: 'user', id: p.invitedUserId },
-      details: { email: p.email.trim().toLowerCase(), schoolId: p.schoolId ?? null },
+      details: { email: p.email.trim().toLowerCase(), schoolId: p.schoolId ?? null, groupId: p.groupId ?? null },
       context,
     };
   },

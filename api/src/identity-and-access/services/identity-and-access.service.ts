@@ -508,6 +508,22 @@ export class IdentityAndAccessService {
     if (!dto.schoolId && dto.role) {
       throw new BadRequestException('role requires schoolId');
     }
+    // #58: the optional group the invited user joins, in the same school.
+    if (!dto.schoolId && dto.groupId) {
+      throw new BadRequestException('groupId requires schoolId');
+    }
+    if (dto.groupId && dto.schoolId) {
+      const group = await this.prisma.group.findFirst({
+        where: { id: dto.groupId, deletedAt: null },
+        select: { id: true, schoolId: true },
+      });
+      if (!group) {
+        throw new NotFoundException(`Group with ID ${dto.groupId} not found`);
+      }
+      if (group.schoolId !== dto.schoolId) {
+        throw new BadRequestException('The group does not belong to the school of the invitation');
+      }
+    }
 
     const normalizedEmail = dto.email.trim().toLowerCase();
     const existing = await this.prisma.user.findUnique({
@@ -539,7 +555,15 @@ export class IdentityAndAccessService {
         },
       });
       if (dto.schoolId && role) {
-        await tx.userAssignment.create({ data: { userId: user.id, schoolId: dto.schoolId, roleId: role.id } });
+        await tx.userAssignment.create({
+          data: {
+            userId: user.id,
+            schoolId: dto.schoolId,
+            roleId: role.id,
+            // #58: the optional group of the invitation; absent means "just the school".
+            ...(dto.groupId ? { groupId: dto.groupId } : {}),
+          },
+        });
       }
       if (isAdmin && setupToken && setupTokenExpiresAt) {
         const tokenHash = createHash('sha256').update(setupToken).digest('hex');
@@ -560,6 +584,7 @@ export class IdentityAndAccessService {
           invitedUserId: created.id,
           email: created.email,
           schoolId: dto.schoolId ?? null,
+          groupId: dto.groupId ?? null,
           invitedBy: { userId: actor.id, role: actor.role, schoolId: actor.schoolId },
         },
         auditContext,

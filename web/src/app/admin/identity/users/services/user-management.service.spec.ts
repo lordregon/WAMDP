@@ -216,5 +216,31 @@ describe('UserManagementService', () => {
       { id: 's2', name: 'School 2' }
     ]);
   });
+
+  it('should invite a user through POST /identity/users/invite (#58)', () => {
+    let invited: UserEntity | undefined;
+    service
+      .inviteUser({
+        email: 'jane@school.edu',
+        fullName: 'Jane Doe',
+        schoolId: 'school-1',
+        role: 'STUDENT',
+        groupId: 'group-1'
+      })
+      .subscribe((res) => (invited = res));
+
+    const req = httpMock.expectOne(`${environment.apiUrl}/identity/users/invite`);
+    expect(req.request.method).toBe('POST');
+    expect(req.request.body).toEqual({
+      email: 'jane@school.edu',
+      fullName: 'Jane Doe',
+      schoolId: 'school-1',
+      role: 'STUDENT',
+      groupId: 'group-1'
+    });
+    req.flush({ ...mockUser, id: 'user-invited', email: 'jane@school.edu', status: 'INVITED' });
+
+    expect(invited?.status).toBe('INVITED');
+  });
 });
 
