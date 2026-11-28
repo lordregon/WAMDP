@@ -14,3 +14,42 @@
     margin-bottom: 8px;
   }
 }
+
+// Confirmation of an invitation: the summary the email will carry, before mail delivery exists.
+.invite-confirmation {
+  border-top: 3px solid var(--bs-primary, #096dd9);
+}
+
+.confirmation-mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  flex: 0 0 auto;
+  background: rgba(9, 109, 217, 0.1);
+  color: var(--bs-primary, #096dd9);
+
+  i {
+    font-size: 20px;
+  }
+}
+
+.detail-list {
+  font-size: 13px;
+
+  dt {
+    color: #6c757d;
+    font-weight: 500;
+  }
+
+  dd {
+    margin-bottom: 6px;
+  }
+}
+
+.font-monospace {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+}

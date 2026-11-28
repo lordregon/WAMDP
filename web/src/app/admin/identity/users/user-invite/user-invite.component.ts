@@ -10,6 +10,20 @@ import { AssignableRoleOption, SchoolSummaryOption, UserEntity } from '../models
 import { UserManagementService } from '../services/user-management.service';
 
 /**
+ * What the invitation email will say, shown on the confirmation screen until the mail transport exists.
+ * `setupLink` is only there for an invited administrator, who cannot use Google sign-in.
+ */
+export interface InvitationSummary {
+  fullName: string;
+  email: string;
+  role: string;
+  schoolName: string;
+  groupName: string | null;
+  setupLink: string | null;
+  expiresAt: string | null;
+}
+
+/**
  * Invite a user (#58, Section 4.5): how a new person joins the application.
  *
  * The form only offers what the signed-in administrator may actually use: a platform admin picks any
@@ -17,6 +31,10 @@ import { UserManagementService } from '../services/user-management.service';
  * (platform-scoped roles are not offered to a school admin) and the optional group from the groups of the
  * chosen school. The API is the authority on the email domain: an address outside the school's allowed
  * domains comes back as a 400 naming the domain, and that message is shown next to the field.
+ *
+ * Delivery is by email by design; the mail transport is still to come, so the page ends on the invitation
+ * confirmation instead of sending anything — everything the email will contain is shown there, and an
+ * invited administrator gets their one-time setup link to pass on until mail exists.
  */
 @Component({
   selector: 'app-user-invite',
@@ -38,6 +56,9 @@ export class UserInviteComponent implements OnInit {
   readonly submitError = signal<string>('');
   /** The domain refusal, shown on the email field rather than only as a summary (#58). */
   readonly emailError = signal<string>('');
+  /** Set once the invitation exists: the confirmation the email will carry. */
+  readonly invitation = signal<InvitationSummary | null>(null);
+  readonly copied = signal<boolean>(false);
 
   readonly schools = signal<SchoolSummaryOption[]>([]);
   readonly assignableRoles = signal<AssignableRoleOption[]>([]);
@@ -176,11 +197,22 @@ export class UserInviteComponent implements OnInit {
       .subscribe({
         next: (user: UserEntity) => {
           this.isSaving.set(false);
-          this.toast.success('Invitation sent', {
-            description: `${user.fullName} was invited as ${this.roleLabel(role)}. They join with their ${this.schoolLabel(schoolId)} email.`
+          const setupToken = user.setupToken?.trim();
+          // The invitation is delivered by email (the mail transport comes later, #58): until then the
+          // confirmation screen carries everything the email will say, including the setup link for an
+          // invited administrator, so the invitation can still be completed today.
+          this.invitation.set({
+            fullName: user.fullName,
+            email: user.email,
+            role: this.roleLabel(role),
+            schoolName: this.schoolLabel(schoolId),
+            groupName: this.groupLabel(groupId),
+            setupLink: setupToken ? this.buildSetupLink(setupToken) : null,
+            expiresAt: user.setupTokenExpiresAt ?? null
           });
-          // Back to the list, which reloads: the new user is there with the `invited` status.
-          void this.router.navigate(['/admin/users']);
+          this.toast.success('Invitation created', {
+            description: `${user.fullName} is invited as ${this.roleLabel(role)} and appears in the user list with the Invited status.`
+          });
         },
         error: (error) => {
           this.isSaving.set(false);
@@ -204,7 +236,52 @@ export class UserInviteComponent implements OnInit {
     return this.schools().find((school) => school.id === schoolId)?.name ?? this.fixedSchoolName() ?? 'school';
   }
 
+  groupLabel(groupId: string): string | null {
+    if (!groupId) return null;
+    return this.groups().find((group) => group.id === groupId)?.name ?? null;
+  }
+
+  /** The setup page of an invited administrator, as the email will link to it (#58, #26). */
+  buildSetupLink(token: string): string {
+    const origin = typeof window !== 'undefined' && window.location ? window.location.origin : '';
+    return `${origin}/admin/set-first-password/${token}`;
+  }
+
+  /** Copies the setup link, so it can be shared by hand until the mail transport exists. */
+  copySetupLink(): void {
+    const link = this.invitation()?.setupLink;
+    if (!link) return;
+    const clipboard = typeof navigator !== 'undefined' ? navigator.clipboard : undefined;
+    if (clipboard?.writeText) {
+      clipboard.writeText(link).then(
+        () => this.copied.set(true),
+        () => this.copied.set(false)
+      );
+    }
+  }
+
+  /** Starts a fresh invitation without leaving the page. */
+  inviteAnother(): void {
+    this.invitation.set(null);
+    this.copied.set(false);
+    this.emailError.set('');
+    this.submitError.set('');
+    this.form.reset({
+      fullName: '',
+      email: '',
+      schoolId: this.form.controls.schoolId.value,
+      role: this.assignableRoles()[0]?.name ?? 'STUDENT',
+      groupId: ''
+    });
+    this.form.markAsPristine();
+    this.form.markAsUntouched();
+  }
+
   cancel(): void {
+    void this.router.navigate(['/admin/users']);
+  }
+
+  goToUsers(): void {
     void this.router.navigate(['/admin/users']);
   }
 }

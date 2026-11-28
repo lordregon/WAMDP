@@ -1,8 +1,13 @@
 <div class="d-flex align-items-center justify-content-between mb-3 flex-wrap gap-2">
   <div>
-    <h5 class="mb-1">Invite a User</h5>
+    <h5 class="mb-1">{{ invitation() ? 'Invitation created' : 'Invite a User' }}</h5>
     <p class="mb-0 text-muted text-sm">
-      The person joins with their school email (Google sign-in) — no password is set here.
+      @if (invitation()) {
+        This is what the invitation email will say. Mail delivery is being wired up; everything below is
+        ready to be sent.
+      } @else {
+        The person joins with their school email (Google sign-in) — no password is set here.
+      }
     </p>
   </div>
   <a routerLink="/admin/users" class="btn btn-sm btn-outline-secondary">
@@ -11,6 +16,102 @@
   </a>
 </div>
 
+@if (invitation(); as sent) {
+  <!-- Confirmation: the invitation as the email will carry it (frontend only until the mail transport) -->
+  <div class="row">
+    <div class="col-12 col-xl-8">
+      <div class="card invite-confirmation">
+        <div class="card-body">
+          <div class="d-flex align-items-start gap-3 mb-3">
+            <span class="confirmation-mark"><i class="ti ti-mail-check"></i></span>
+            <div>
+              <h5 class="mb-1">Invitation ready for {{ sent.email }}</h5>
+              <p class="mb-0 text-muted text-sm">
+                The account exists now with the <strong>Invited</strong> status; it turns active on their
+                first sign-in.
+              </p>
+            </div>
+          </div>
+
+          <dl class="row mb-3 detail-list">
+            <dt class="col-sm-4">Name</dt>
+            <dd class="col-sm-8">{{ sent.fullName }}</dd>
+            <dt class="col-sm-4">Email</dt>
+            <dd class="col-sm-8">{{ sent.email }}</dd>
+            <dt class="col-sm-4">School</dt>
+            <dd class="col-sm-8">{{ sent.schoolName }}</dd>
+            <dt class="col-sm-4">Role</dt>
+            <dd class="col-sm-8">{{ sent.role }}</dd>
+            <dt class="col-sm-4">Group</dt>
+            <dd class="col-sm-8">{{ sent.groupName || 'None' }}</dd>
+          </dl>
+
+          @if (sent.setupLink) {
+            <div class="alert alert-warning">
+              <div class="d-flex align-items-center justify-content-between flex-wrap gap-2 mb-2">
+                <strong>
+                  <i class="ti ti-key me-1"></i>
+                  This is an administrator invite: they need this one-time setup link
+                </strong>
+                @if (sent.expiresAt) {
+                  <span class="text-sm">Valid until {{ sent.expiresAt | date: 'medium' }}</span>
+                }
+              </div>
+              <div class="input-group input-group-sm">
+                <input type="text" class="form-control font-monospace" readonly [value]="sent.setupLink" aria-label="Setup link" />
+                <button type="button" class="btn btn-outline-secondary" (click)="copySetupLink()">
+                  <i class="ti" [ngClass]="copied() ? 'ti-check' : 'ti-copy'"></i>
+                  {{ copied() ? 'Copied' : 'Copy' }}
+                </button>
+              </div>
+              <div class="form-text mt-2">
+                Google sign-in is refused for administrators, so they set their password through this link.
+                Until the invitation email is sent automatically, share it with them.
+              </div>
+            </div>
+          } @else {
+            <div class="alert alert-light border">
+              <i class="ti ti-info-circle me-1"></i>
+              They sign in on the login page with <strong>Sign in with Google</strong> using
+              <strong>{{ sent.email }}</strong>. No setup link is needed for this role.
+            </div>
+          }
+
+          <div class="d-flex align-items-center gap-2 flex-wrap">
+            <button type="button" class="btn btn-primary" (click)="inviteAnother()">
+              <i class="ti ti-user-plus me-1"></i>
+              Invite another
+            </button>
+            <button type="button" class="btn btn-outline-secondary" (click)="goToUsers()">
+              Go to the user list
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="col-12 col-xl-4">
+      <div class="card">
+        <div class="card-header">
+          <h5 class="mb-0">Why they are not active yet</h5>
+        </div>
+        <div class="card-body">
+          <ol class="invite-steps">
+            <li>The invitation creates the account with the <span class="badge bg-light-warning border border-warning text-warning">Invited</span> status — no password.</li>
+            <li>
+              @if (sent.setupLink) {
+                An administrator sets their password with the setup link above, which activates the account.
+              } @else {
+                They sign in with Google using an allowed email domain of the school, which activates the account.
+              }
+            </li>
+            <li>Until then they are visible in the user table with the <em>Invited</em> filter.</li>
+          </ol>
+        </div>
+      </div>
+    </div>
+  </div>
+} @else {
 <div class="row">
   <div class="col-12 col-xl-8">
     <div class="card">
@@ -151,3 +252,4 @@
     </div>
   </div>
 </div>
+}

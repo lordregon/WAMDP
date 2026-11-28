@@ -130,7 +130,7 @@ describe('UserInviteComponent (#58)', () => {
       expect(component.fieldError('email')).toContain('valid email');
     });
 
-    it('invites the user with the school, role and optional group, then returns to the list', () => {
+    it('invites the user with the school, role and optional group, then shows the invitation summary', () => {
       component.form.patchValue({
         // Case is normalised before the API call; a padded address is refused by the email validator.
         email: 'Jane@Demo-A.edu',
@@ -148,8 +148,53 @@ describe('UserInviteComponent (#58)', () => {
         role: 'STUDENT',
         groupId: 'group-1'
       });
-      // The list reloads on init, so the invited user shows up with the INVITED status.
-      expect(router.navigate).toHaveBeenCalledWith(['/admin/users']);
+      // The invitation stays on the page as the confirmation the email will carry (mail is not wired yet).
+      expect(component.invitation()).toMatchObject({
+        fullName: 'Jane Doe',
+        email: 'jane@demo-a.edu',
+        role: 'STUDENT',
+        schoolName: 'Demo School A',
+        groupName: 'Class 4-A',
+        setupLink: null
+      });
+      expect(router.navigate).not.toHaveBeenCalled();
+    });
+
+    it('gives an invited administrator a copyable setup link, since Google sign-in is refused for admins', () => {
+      component.form.patchValue({ email: 'admin2@demo-a.edu', fullName: 'Second Admin', role: 'SCHOOL_ADMIN' });
+      mockUsers.inviteUser.mockReturnValueOnce(
+        of({
+          id: 'user-2',
+          email: 'admin2@demo-a.edu',
+          fullName: 'Second Admin',
+          authProvider: 'local',
+          status: 'INVITED',
+          setupToken: 'abc123',
+          setupTokenExpiresAt: '2026-11-29T10:00:00.000Z',
+          createdAt: '2026-11-28T10:00:00.000Z',
+          updatedAt: '2026-11-28T10:00:00.000Z'
+        })
+      );
+
+      component.submit();
+
+      const link = component.invitation()?.setupLink ?? '';
+      expect(link).toContain('/admin/set-first-password/abc123');
+      expect(component.invitation()?.expiresAt).toBe('2026-11-29T10:00:00.000Z');
+    });
+
+    it('starts a fresh invitation after one was sent', () => {
+      component.form.patchValue({ email: 'jane@demo-a.edu', fullName: 'Jane Doe' });
+      component.submit();
+      expect(component.invitation()).not.toBeNull();
+
+      component.inviteAnother();
+
+      expect(component.invitation()).toBeNull();
+      expect(component.form.controls.email.value).toBe('');
+      expect(component.form.controls.fullName.value).toBe('');
+      // The school stays, so inviting several people into the same school is quick.
+      expect(component.form.controls.schoolId.value).toBe('school-a');
     });
 
     it('omits the group when none was chosen', () => {
@@ -160,6 +205,7 @@ describe('UserInviteComponent (#58)', () => {
       expect(mockUsers.inviteUser).toHaveBeenCalledWith(
         expect.not.objectContaining({ groupId: expect.anything() })
       );
+      expect(component.invitation()?.groupName).toBeNull();
     });
 
     it('shows the backend domain refusal on the email field', () => {
