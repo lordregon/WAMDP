@@ -1,0 +1,275 @@
+<div class="d-flex align-items-center justify-content-between mb-3 flex-wrap gap-2">
+  <div>
+    <h5 class="mb-1">{{ group()?.name || 'Group' }}</h5>
+    <p class="mb-0 text-muted text-sm">
+      @if (group(); as current) {
+        <span class="badge bg-light-primary border border-primary me-2">{{ typeLabel(current.type) }}</span>
+        {{ current.schoolName }}
+      }
+    </p>
+  </div>
+  <div class="d-flex align-items-center gap-2">
+    @if (canEdit() && group()) {
+      <a [routerLink]="['/admin/groups', groupId(), 'edit']" class="btn btn-sm btn-outline-secondary">
+        <i class="ti ti-edit me-1"></i>
+        Edit group
+      </a>
+    }
+    <a routerLink="/admin/groups" class="btn btn-sm btn-outline-secondary">
+      <i class="ti ti-arrow-left me-1"></i>
+      Back to groups
+    </a>
+  </div>
+</div>
+
+@if (loadError()) {
+  <div class="alert alert-danger d-flex align-items-center justify-content-between" role="alert">
+    <span>{{ loadError() }}</span>
+    <button type="button" class="btn btn-sm btn-outline-danger" (click)="loadGroup()">Try again</button>
+  </div>
+}
+
+@if (group(); as current) {
+  <div class="row">
+    <div class="col-md-6 col-xl-3">
+      <div class="card">
+        <div class="card-body">
+          <h6 class="mb-2 f-w-400 text-muted">Members</h6>
+          <h4 class="mb-1">{{ totalMembers() }}</h4>
+          <p class="mb-0 text-muted text-sm">{{ addedLast30Days() }} added in the last 30 days</p>
+        </div>
+      </div>
+    </div>
+    <div class="col-md-6 col-xl-3">
+      <div class="card">
+        <div class="card-body">
+          <h6 class="mb-2 f-w-400 text-muted">Created by</h6>
+          <h6 class="mb-1 text-truncate">{{ current.createdBy?.fullName || '— not recorded' }}</h6>
+          <p class="mb-0 text-muted text-sm text-truncate">{{ current.createdBy?.email || 'Created before the creator was recorded' }}</p>
+        </div>
+      </div>
+    </div>
+    <div class="col-md-6 col-xl-3">
+      <div class="card">
+        <div class="card-body">
+          <h6 class="mb-2 f-w-400 text-muted">Created</h6>
+          <h6 class="mb-1">{{ current.createdAt | date: 'mediumDate' }}</h6>
+          <p class="mb-0 text-muted text-sm">Last update {{ current.updatedAt | date: 'mediumDate' }}</p>
+        </div>
+      </div>
+    </div>
+    <div class="col-md-6 col-xl-3">
+      <div class="card">
+        <div class="card-body">
+          <h6 class="mb-2 f-w-400 text-muted">Your access</h6>
+          <h6 class="mb-1">{{ canManageMembers() ? 'Manage members' : 'Read only' }}</h6>
+          <p class="mb-0 text-muted text-sm">
+            {{ canManageMembers() ? 'You can add and remove members.' : 'A role with groups:manage_members can change the roster.' }}
+          </p>
+        </div>
+      </div>
+    </div>
+  </div>
+}
+
+<div class="row">
+  <div class="col-12">
+    <div class="d-flex align-items-center justify-content-between mb-3 flex-wrap gap-2">
+      <h5 class="mb-0">Roster</h5>
+      <div class="d-flex align-items-center gap-2 flex-wrap">
+        <div class="form-group mb-0">
+          <input
+            type="text"
+            class="form-control form-control-sm"
+            placeholder="Search name or email..."
+            aria-label="Search members"
+            style="min-width: 220px;"
+            [ngModel]="searchTerm()"
+            (ngModelChange)="onSearchChange($event)"
+          />
+        </div>
+        @if (canPickUsers()) {
+          <button type="button" class="btn btn-sm btn-primary" (click)="openPicker()">
+            <i class="ti ti-user-plus me-1"></i>
+            Add members
+          </button>
+        }
+      </div>
+    </div>
+
+    @if (rosterError()) {
+      <div class="alert alert-danger d-flex align-items-center justify-content-between" role="alert">
+        <span>{{ rosterError() }}</span>
+        <button type="button" class="btn btn-sm btn-outline-danger" (click)="loadMembers()">Retry</button>
+      </div>
+    }
+
+    <div class="card tbl-card">
+      <div class="table-responsive" [class.table-updating]="isRosterLoading()">
+        @if (isRosterLoading()) {
+          <div class="table-loading-overlay">
+            <div class="table-loading-bar"></div>
+          </div>
+        }
+        <table class="table table-hover mb-0">
+          <thead>
+            <tr>
+              <th>MEMBER</th>
+              <th>EMAIL</th>
+              <th class="text-nowrap" style="width: 130px;">STATUS</th>
+              <th class="text-nowrap" style="width: 140px;">MEMBER SINCE</th>
+              @if (canManageMembers()) {
+                <th class="text-end text-nowrap pe-4" style="width: 90px;">ACTIONS</th>
+              }
+            </tr>
+          </thead>
+          <tbody>
+            @if (isLoading()) {
+              <tr>
+                <td [attr.colspan]="canManageMembers() ? 5 : 4" class="text-center py-5 text-muted">
+                  <div class="spinner-border spinner-border-sm text-primary me-2" role="status"></div>
+                  Loading the roster...
+                </td>
+              </tr>
+            } @else if (members().length === 0) {
+              <tr>
+                <td [attr.colspan]="canManageMembers() ? 5 : 4" class="text-center py-5 text-muted">
+                  @if (searchTerm()) {
+                    No member matches “{{ searchTerm() }}”.
+                    <button type="button" class="btn btn-link btn-sm p-0 align-baseline" (click)="clearSearch()">Clear search</button>
+                  } @else {
+                    This group has no members yet.
+                    @if (canPickUsers()) {
+                      <button type="button" class="btn btn-link btn-sm p-0 align-baseline" (click)="openPicker()">Add the first one</button>
+                    }
+                  }
+                </td>
+              </tr>
+            } @else {
+              @for (member of members(); track member.userId) {
+                <tr>
+                  <td class="text-truncate" [title]="member.fullName">{{ member.fullName }}</td>
+                  <td class="text-truncate text-muted" [title]="member.email">{{ member.email }}</td>
+                  <td class="text-nowrap">
+                    <span class="badge" [ngClass]="member.status === 'ACTIVE' ? 'bg-light-success border border-success text-success' : (member.status === 'SUSPENDED' ? 'bg-light-danger border border-danger text-danger' : 'bg-light-warning border border-warning text-warning')">
+                      {{ member.status | titlecase }}
+                    </span>
+                  </td>
+                  <td class="text-nowrap">{{ member.addedAt | date: 'mediumDate' }}</td>
+                  @if (canManageMembers()) {
+                    <td class="text-end text-nowrap pe-4">
+                      <button type="button" class="btn btn-sm btn-outline-danger" (click)="openRemoveModal(member)">
+                        Remove
+                      </button>
+                    </td>
+                  }
+                </tr>
+              }
+            }
+          </tbody>
+        </table>
+      </div>
+
+      <div class="card-footer d-flex align-items-center justify-content-between flex-wrap gap-2 py-2">
+        <span class="text-muted text-sm">
+          Showing page {{ currentPage() }} of {{ totalPages() }} ({{ totalMembers() }} members)
+        </span>
+        <div class="d-flex align-items-center gap-2">
+          <select class="form-select form-select-sm" style="width: 75px;" aria-label="Members per page" [ngModel]="pageSize()" (ngModelChange)="changePageSize($event)">
+            <option [ngValue]="10">10</option>
+            <option [ngValue]="25">25</option>
+            <option [ngValue]="50">50</option>
+          </select>
+          <div class="btn-group btn-group-sm">
+            <button type="button" class="btn btn-outline-secondary" [disabled]="currentPage() <= 1" (click)="goToPage(currentPage() - 1)">
+              Previous
+            </button>
+            <button type="button" class="btn btn-outline-secondary" [disabled]="currentPage() >= totalPages()" (click)="goToPage(currentPage() + 1)">
+              Next
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Add-members picker: the users of the group's school who are not in it yet -->
+@if (isPickerOpen()) {
+  <div class="picker-backdrop" (click)="closePicker()"></div>
+  <div class="picker-panel card shadow" role="dialog" aria-label="Add members">
+    <div class="card-header d-flex align-items-center justify-content-between">
+      <h5 class="mb-0">Add members</h5>
+      <button type="button" class="btn btn-sm btn-link p-0" aria-label="Close" (click)="closePicker()">
+        <i class="ti ti-x f-18"></i>
+      </button>
+    </div>
+    <div class="card-body">
+      @if (pickerError()) {
+        <div class="alert alert-danger py-2">{{ pickerError() }}</div>
+      }
+      <div class="form-group">
+        <input
+          type="text"
+          class="form-control form-control-sm"
+          placeholder="Search the users of this school..."
+          aria-label="Search users"
+          [ngModel]="candidateSearch()"
+          (ngModelChange)="onCandidateSearchChange($event)"
+        />
+      </div>
+
+      <div class="candidate-list">
+        @if (isCandidatesLoading()) {
+          <div class="text-center py-4 text-muted">
+            <div class="spinner-border spinner-border-sm text-primary me-2" role="status"></div>
+            Loading users...
+          </div>
+        } @else if (candidates().length === 0) {
+          <div class="text-center py-4 text-muted text-sm">
+            No user of this school is left to add. Everyone is already a member.
+          </div>
+        } @else {
+          @for (user of candidates(); track user.id) {
+            <label class="candidate">
+              <input
+                type="checkbox"
+                class="form-check-input me-2"
+                [checked]="isSelected(user.id)"
+                (change)="toggleUser(user.id)"
+              />
+              <span class="candidate-text">
+                <span class="d-block f-w-500 text-truncate">{{ user.fullName }}</span>
+                <span class="d-block text-muted text-sm text-truncate">{{ user.email }}</span>
+              </span>
+            </label>
+          }
+        }
+      </div>
+    </div>
+    <div class="card-footer d-flex align-items-center justify-content-between">
+      <span class="text-muted text-sm">{{ selectedCount() }} selected</span>
+      <div class="d-flex gap-2">
+        <button type="button" class="btn btn-sm btn-outline-secondary" [disabled]="isAdding()" (click)="closePicker()">Cancel</button>
+        <button type="button" class="btn btn-sm btn-primary" [disabled]="selectedCount() === 0 || isAdding()" (click)="addSelected()">
+          @if (isAdding()) {
+            <span class="spinner-border spinner-border-sm me-1" role="status"></span>
+          }
+          Add {{ selectedCount() || '' }}
+        </button>
+      </div>
+    </div>
+  </div>
+}
+
+<app-confirmation-modal
+  [isOpen]="memberToRemove() !== null"
+  title="Remove Member"
+  message="Remove this member from the group? They lose the access that came from the group (membership and the group on their assignments) but keep their school role."
+  [detailText]="'Member: ' + (memberToRemove()?.fullName || '')"
+  confirmText="Remove Member"
+  confirmButtonClass="btn-danger"
+  [isLoading]="isRemoving()"
+  (confirmed)="confirmRemove()"
+  (cancelled)="closeRemoveModal()"
+/>

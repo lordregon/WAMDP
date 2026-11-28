@@ -2,8 +2,20 @@ import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, ParseUUIDPi
 import { ApiBearerAuth, ApiOperation, ApiParam, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { CurrentUser, RequirePermission } from '../../auth/decorators/auth.decorators.js';
 import type { AuthenticatedUser } from '../../auth/types/authenticated-user.js';
-import { AddGroupMembersDto, CreateGroupDto, ListGroupsQueryDto, UpdateGroupDto } from '../dto/index.js';
-import { AddGroupMembersResultEntity, GroupDetailEntity, GroupEntity, PaginatedGroupsEntity } from '../entities/index.js';
+import {
+  AddGroupMembersDto,
+  CreateGroupDto,
+  ListGroupMembersQueryDto,
+  ListGroupsQueryDto,
+  UpdateGroupDto,
+} from '../dto/index.js';
+import {
+  AddGroupMembersResultEntity,
+  GroupDetailEntity,
+  GroupEntity,
+  PaginatedGroupMembersEntity,
+  PaginatedGroupsEntity,
+} from '../entities/index.js';
 import { GroupsService } from '../services/groups.service.js';
 
 /**
@@ -83,6 +95,27 @@ export class GroupsController {
     @CurrentUser() actor: AuthenticatedUser,
   ): Promise<GroupDetailEntity> {
     return this.groupsService.updateGroup(id, dto, actor);
+  }
+
+  @Get(':id/members')
+  @RequirePermission('groups:read')
+  @ApiOperation({
+    summary: "A group's roster, page by page",
+    description:
+      'Members of a group with the name, email and account status of each user, and when they joined. ' +
+      'Searchable by name or email. School-scoped like the group itself: another school’s group is a 403.',
+  })
+  @ApiParam({ name: 'id', description: 'Group UUID' })
+  @ApiResponse({ status: 200, description: 'One page of the roster', type: PaginatedGroupMembersEntity })
+  @ApiResponse({ status: 400, description: 'Invalid id or query parameter' })
+  @ApiResponse({ status: 403, description: "The group belongs to another school" })
+  @ApiResponse({ status: 404, description: 'Group not found or deleted' })
+  async listMembers(
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Query() query: ListGroupMembersQueryDto,
+    @CurrentUser() actor: AuthenticatedUser,
+  ): Promise<PaginatedGroupMembersEntity> {
+    return this.groupsService.listMembers(id, query, actor);
   }
 
   @Delete(':id')

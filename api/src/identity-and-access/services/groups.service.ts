@@ -3,12 +3,27 @@ import { Prisma } from '@prisma/client';
 import type { AuthenticatedUser } from '../../auth/types/authenticated-user.js';
 import { assertSchoolAccess, schoolIdFilter } from '../../auth/utils/school-scope.util.js';
 import { PrismaService } from '../../database/prisma.service.js';
-import type { AddGroupMembersDto, CreateGroupDto, ListGroupsQueryDto, UpdateGroupDto } from '../dto/index.js';
-import { AddGroupMembersResultEntity, GroupDetailEntity, GroupEntity, PaginatedGroupsEntity } from '../entities/index.js';
+import type {
+  AddGroupMembersDto,
+  CreateGroupDto,
+  ListGroupMembersQueryDto,
+  ListGroupsQueryDto,
+  UpdateGroupDto,
+} from '../dto/index.js';
+import {
+  AddGroupMembersResultEntity,
+  GroupCreatorEntity,
+  GroupDetailEntity,
+  GroupEntity,
+  GroupMemberEntity,
+  PaginatedGroupMembersEntity,
+  PaginatedGroupsEntity,
+} from '../entities/index.js';
 
-/** What every group read loads: the school name and the number of members. */
+/** What every group read loads: the school name, the creator and the number of members. */
 const detailInclude = {
   school: { select: { name: true, status: true } },
+  creator: { select: { id: true, fullName: true, email: true } },
   _count: { select: { members: true } },
 } satisfies Prisma.GroupInclude;
 
@@ -36,9 +51,15 @@ export class GroupsService {
 
     try {
       const group = await this.prisma.group.create({
-        data: { schoolId: dto.schoolId, name: dto.name, type: dto.type ?? 'class' },
+        data: {
+          schoolId: dto.schoolId,
+          name: dto.name,
+          type: dto.type ?? 'class',
+          // Who created it, so the list can say "created by …" without joining the audit trail.
+          createdById: actor.id,
+        },
       });
-      return new GroupEntity(group);
+      return this.toDetail(await this.findGroup(group.id));
     } catch (error) {
       // The unique index decides, so two simultaneous requests cannot both succeed.
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
@@ -93,6 +114,71 @@ export class GroupsService {
     const group = await this.findGroup(id);
     assertSchoolAccess(actor, 'groups:read', group.schoolId);
     return this.toDetail(group);
+  }
+
+  /**
+   * GET /groups/:id/members (#54): the roster, page by page, searchable by name or email.
+   *
+   * Read-only and school-scoped like the group itself: a school admin sees the members of their own
+   * groups, a content manager may read the roster (`groups:read`), and asking for another school's group
+   * is a 403 rather than an empty page.
+   */
+  async listMembers(
+    id: string,
+    query: ListGroupMembersQueryDto,
+    actor: AuthenticatedUser,
+  ): Promise<PaginatedGroupMembersEntity> {
+    const group = await this.findGroup(id);
+    assertSchoolAccess(actor, 'groups:read', group.schoolId);
+
+    const page = query.page ?? 1;
+    const limit = query.limit ?? 10;
+    const search = query.search?.trim();
+
+    const where: Prisma.GroupMemberWhereInput = {
+      groupId: id,
+      ...(search
+        ? {
+            user: {
+              // MySQL's default collation makes `contains` case-insensitive, as in the other lists.
+              OR: [{ fullName: { contains: search } }, { email: { contains: search } }],
+            },
+          }
+        : {}),
+    };
+
+    const [total, rows, addedLast30Days] = await Promise.all([
+      this.prisma.groupMember.count({ where }),
+      this.prisma.groupMember.findMany({
+        where,
+        // Secondary sort on id keeps pagination stable when two members share a name.
+        orderBy: [{ user: { fullName: 'asc' } }, { id: 'asc' }],
+        skip: (page - 1) * limit,
+        take: limit,
+        include: { user: { select: { id: true, fullName: true, email: true, status: true } } },
+      }),
+      this.prisma.groupMember.count({
+        where: { groupId: id, createdAt: { gte: new Date(Date.now() - 30 * 24 * 60 * 60 * 1000) } },
+      }),
+    ]);
+
+    return new PaginatedGroupMembersEntity({
+      data: rows.map(
+        (row) =>
+          new GroupMemberEntity({
+            userId: row.user.id,
+            fullName: row.user.fullName,
+            email: row.user.email,
+            status: row.user.status,
+            addedAt: row.createdAt,
+          }),
+      ),
+      total,
+      page,
+      limit,
+      totalPages: Math.ceil(total / limit) || 1,
+      addedLast30Days,
+    });
   }
 
   /** PATCH /groups/:id (#34): name and type only; nothing is written when nothing changes. */
@@ -247,6 +333,8 @@ export class GroupsService {
       name: group.name,
       type: group.type,
       memberCount: group._count.members,
+      // Null for groups made before the creator was recorded, and after the creator is deleted.
+      createdBy: group.creator ? new GroupCreatorEntity(group.creator) : null,
       createdAt: group.createdAt,
       updatedAt: group.updatedAt,
     });

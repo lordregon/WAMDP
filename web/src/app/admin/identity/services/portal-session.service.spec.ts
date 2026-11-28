@@ -29,6 +29,11 @@ describe('PortalSessionService & Role Adaptation (Issue #92)', () => {
       'users:update',
       'users:suspend',
       'users:assign_role',
+      'groups:read',
+      'groups:create',
+      'groups:update',
+      'groups:delete',
+      'groups:manage_members',
       'documents:manage',
       'metrics:view',
       'audit:read'
@@ -57,6 +62,11 @@ describe('PortalSessionService & Role Adaptation (Issue #92)', () => {
     permissions: [
       'schools:read',
       'schools:update',
+      'groups:read',
+      'groups:create',
+      'groups:update',
+      'groups:delete',
+      'groups:manage_members',
       'users:invite',
       'users:read',
       'users:update',
@@ -82,6 +92,11 @@ describe('PortalSessionService & Role Adaptation (Issue #92)', () => {
         permissions: [
           'schools:read',
           'schools:update',
+          'groups:read',
+          'groups:create',
+          'groups:update',
+          'groups:delete',
+          'groups:manage_members',
           'users:invite',
           'users:read',
           'users:update',
@@ -190,6 +205,8 @@ describe('PortalSessionService & Role Adaptation (Issue #92)', () => {
       'users',
       'roles',
       'assignments',
+      // #54: Groups sits with the other Identity & Access pages (groups:read).
+      'groups',
       'spaces',
       'documents',
       'conversations',
@@ -214,6 +231,8 @@ describe('PortalSessionService & Role Adaptation (Issue #92)', () => {
       'schools',
       'users',
       'assignments',
+      // #54: school admins manage the groups of their own school.
+      'groups',
       'spaces',
       'documents',
       'conversations',

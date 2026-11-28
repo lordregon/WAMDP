@@ -114,6 +114,59 @@ export const adminRoutes: Routes = [
           import('./identity/users/user-list/user-list.component').then((c) => c.UserListComponent)
       },
       {
+        // #54: groups (classes, departments, teams) with their rosters and creator.
+        path: 'groups',
+        canActivate: [portalPermissionGuard(PERMISSION_MENU_MAP['groups'])],
+        data: {
+          sectionId: 'groups',
+          title: 'Groups',
+          description: 'Classes, departments and teams, their members and who created them.'
+        },
+        loadComponent: () =>
+          import('./identity/groups/group-list/group-list.component').then(
+            (c) => c.GroupListComponent
+          )
+      },
+      {
+        path: 'groups/new',
+        canActivate: [portalPermissionGuard('groups:create')],
+        data: {
+          sectionId: 'groups',
+          title: 'New Group',
+          description: 'Create a class, a department or a team.'
+        },
+        loadComponent: () =>
+          import('./identity/groups/group-edit/group-edit.component').then(
+            (c) => c.GroupEditComponent
+          )
+      },
+      {
+        path: 'groups/:id/edit',
+        canActivate: [portalPermissionGuard('groups:update')],
+        data: {
+          sectionId: 'groups',
+          title: 'Edit Group',
+          description: 'Rename a group or change its type.'
+        },
+        loadComponent: () =>
+          import('./identity/groups/group-edit/group-edit.component').then(
+            (c) => c.GroupEditComponent
+          )
+      },
+      {
+        path: 'groups/:id/members',
+        canActivate: [portalPermissionGuard(PERMISSION_MENU_MAP['groups'])],
+        data: {
+          sectionId: 'groups',
+          title: 'Group Members',
+          description: 'The roster of a group: who is in it, and since when.'
+        },
+        loadComponent: () =>
+          import('./identity/groups/group-members/group-members.component').then(
+            (c) => c.GroupMembersComponent
+          )
+      },
+      {
         path: 'spaces',
         // Read-only users (spaces:read) see the list without its actions; same rule as GET /documents/spaces.
         canActivate: [apiPermissionGuard('spaces:read', 'documents:manage')],
