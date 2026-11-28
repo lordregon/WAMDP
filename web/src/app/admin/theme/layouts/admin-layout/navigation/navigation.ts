@@ -69,7 +69,9 @@ export const DOCUMENT_MANAGEMENT_PERMISSIONS = new Set<string>([
  */
 export const PERMISSION_MENU_MAP: Readonly<Record<string, string>> = {
   dashboard: 'metrics:view',
-  schools: 'schools:create',
+  // `GET /schools` needs schools:read, which school admins hold too; create/delete stay platform-only
+  // and the page hides those actions (#53).
+  schools: 'schools:read',
   users: 'users:read',
   roles: 'system:manage',
   assignments: 'users:assign_role',
@@ -77,7 +79,9 @@ export const PERMISSION_MENU_MAP: Readonly<Record<string, string>> = {
   documents: 'documents:manage',
   conversations: 'metrics:view',
   metrics: 'metrics:view',
-  audit: 'audit:read'
+  audit: 'audit:read',
+  // Servers & database (#54): `system:manage` is platform-scoped, so only a platform admin sees it.
+  system: 'system:manage'
 };
 
 export const NavigationItems: NavigationItem[] = [
@@ -214,6 +218,17 @@ export const NavigationItems: NavigationItem[] = [
         url: '/admin/audit',
         icon: 'ti ti-history',
         permission: PERMISSION_MENU_MAP['audit'],
+        state: 'live'
+      },
+      {
+        // #54: platform administrators only, under Security & Sessions.
+        id: 'system',
+        title: 'Servers & Database',
+        type: 'item',
+        classes: 'nav-item',
+        url: '/admin/system',
+        icon: 'ti ti-server-2',
+        permission: PERMISSION_MENU_MAP['system'],
         state: 'live'
       }
     ]

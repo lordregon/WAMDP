@@ -194,7 +194,9 @@ describe('PortalSessionService & Role Adaptation (Issue #92)', () => {
       'documents',
       'conversations',
       'metrics',
-      'audit'
+      'audit',
+      // #54: Servers & Database sits under Security & Sessions and is platform-only.
+      'system'
     ]);
     expect(service.defaultLandingUrl()).toBe('/admin/dashboard/default');
     expect(service.showSchoolSelector()).toBe(false);
@@ -202,11 +204,14 @@ describe('PortalSessionService & Role Adaptation (Issue #92)', () => {
     expect(service.hasPermission('schools:delete')).toBe(true);
   });
 
-  it('shows exact menu (no Schools or Roles), fixed single school (no selector/column), and dashboard landing page for School Admin', () => {
+  it('shows the school list to School Admin (own school only), no Roles, and dashboard landing page', () => {
     service.setUser(schoolAdminProfile);
 
+    // #53: `GET /schools` needs schools:read, which school admins hold, so the menu item is visible;
+    // roles still need system:manage, which they do not have.
     expect(flattenMenuIds()).toEqual([
       'dashboard',
+      'schools',
       'users',
       'assignments',
       'spaces',
@@ -215,6 +220,7 @@ describe('PortalSessionService & Role Adaptation (Issue #92)', () => {
       'metrics',
       'audit'
     ]);
+    expect(flattenMenuIds()).not.toContain('roles');
     expect(service.defaultLandingUrl()).toBe('/admin/dashboard/default');
     expect(service.activeSchoolId()).toBe('school-a');
     expect(service.activeSchoolName()).toBe('Demo School A');
@@ -251,7 +257,8 @@ describe('PortalSessionService & Role Adaptation (Issue #92)', () => {
     service.clearSession();
     service.setUser(schoolAdminProfile);
     expect(flattenMenuIds()).not.toContain('roles');
-    expect(flattenMenuIds()).not.toContain('schools');
+    // #53: the school list is readable by a school admin (their own school only).
+    expect(flattenMenuIds()).toContain('schools');
     expect(flattenMenuIds()).toContain('users');
 
     service.clearSession();

@@ -39,8 +39,8 @@ export const adminRoutes: Routes = [
           description: 'Manage institutions and their allowed email domains.'
         },
         loadComponent: () =>
-          import('./identity/components/portal-section/portal-section.component').then(
-            (c) => c.PortalSectionComponent
+          import('./identity/schools/school-list/school-list.component').then(
+            (c) => c.SchoolListComponent
           )
       },
       {
@@ -193,6 +193,20 @@ export const adminRoutes: Routes = [
         loadComponent: () =>
           import('./identity/audit/audit-list/audit-list.component').then(
             (c) => c.AuditListComponent
+          )
+      },
+      {
+        path: 'system',
+        // #54: `system:manage` is platform-scoped, so no school-scoped role can open this page.
+        canActivate: [portalPermissionGuard(PERMISSION_MENU_MAP['system'])],
+        data: {
+          sectionId: 'system',
+          title: 'Servers & Database',
+          description: 'Live state of the API and the MySQL server, with platform statistics.'
+        },
+        loadComponent: () =>
+          import('./system/system-status/system-status.component').then(
+            (c) => c.SystemStatusComponent
           )
       },
       {
