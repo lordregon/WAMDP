@@ -69,7 +69,9 @@ export const DOCUMENT_MANAGEMENT_PERMISSIONS = new Set<string>([
  */
 export const PERMISSION_MENU_MAP: Readonly<Record<string, string>> = {
   dashboard: 'metrics:view',
-  schools: 'schools:create',
+  // `GET /schools` needs schools:read, which school admins hold too; create/delete stay platform-only
+  // and the page hides those actions (#53).
+  schools: 'schools:read',
   users: 'users:read',
   roles: 'system:manage',
   assignments: 'users:assign_role',

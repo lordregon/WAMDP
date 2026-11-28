@@ -1,0 +1,261 @@
+<!-- Summary cards (Section 4.5) -->
+<div class="row">
+  <div class="col-md-6 col-xl-4">
+    <app-card [showHeader]="false" blockClass="dashboard-card" class="cursor-pointer" (click)="setStatusFilter(SCHOOL_STATUS_ALL)">
+      <h6 class="mb-2 f-w-400 text-muted">Total Schools</h6>
+      <h4 class="mb-3">
+        {{ totalSchools() }}
+        <span class="badge bg-light-primary border border-primary">All</span>
+      </h4>
+      <p class="mb-0 text-muted text-sm">
+        Institutions
+        <span class="text-primary">registered</span>
+        on the platform
+      </p>
+    </app-card>
+  </div>
+
+  <div class="col-md-6 col-xl-4">
+    <app-card [showHeader]="false" blockClass="dashboard-card" class="cursor-pointer" (click)="setStatusFilter(SCHOOL_STATUS_ACTIVE)">
+      <h6 class="mb-2 f-w-400 text-muted">Active</h6>
+      <h4 class="mb-3">
+        {{ activeCount() }}
+        <span class="badge bg-light-success border border-success">Active</span>
+      </h4>
+      <p class="mb-0 text-muted text-sm">
+        Users can
+        <span class="text-success">sign in</span>
+        and refresh sessions
+      </p>
+    </app-card>
+  </div>
+
+  <div class="col-md-6 col-xl-4">
+    <app-card [showHeader]="false" blockClass="dashboard-card" class="cursor-pointer" (click)="setStatusFilter(SCHOOL_STATUS_DEACTIVATED)">
+      <h6 class="mb-2 f-w-400 text-muted">Deactivated</h6>
+      <h4 class="mb-3">
+        {{ deactivatedCount() }}
+        <span class="badge bg-light-danger border border-danger">Blocked</span>
+      </h4>
+      <p class="mb-0 text-muted text-sm">
+        Data kept, but
+        <span class="text-danger">access blocked</span>
+      </p>
+    </app-card>
+  </div>
+</div>
+
+<!-- Table -->
+<div class="row">
+  <div class="col-12">
+    <div class="d-flex align-items-center justify-content-between mb-3 flex-wrap gap-2">
+      <div class="d-flex align-items-center gap-2">
+        <h5 class="mb-0">Schools</h5>
+        @if (scopedSchoolName()) {
+          <span class="badge bg-light-primary border border-primary">{{ scopedSchoolName() }}</span>
+        }
+      </div>
+      <div class="d-flex align-items-center gap-2 flex-wrap">
+        <div class="form-group mb-0">
+          <input
+            type="text"
+            class="form-control form-control-sm"
+            placeholder="Search by name..."
+            aria-label="Search schools by name"
+            style="min-width: 220px;"
+            [ngModel]="searchTerm()"
+            (ngModelChange)="onSearchChange($event)"
+          />
+        </div>
+        <div class="btn-group btn-group-sm" role="group" aria-label="Filter by status">
+          <button
+            type="button"
+            class="btn"
+            [ngClass]="selectedStatus() === SCHOOL_STATUS_ALL ? 'btn-primary' : 'btn-outline-secondary'"
+            (click)="setStatusFilter(SCHOOL_STATUS_ALL)"
+          >
+            All
+          </button>
+          <button
+            type="button"
+            class="btn"
+            [ngClass]="selectedStatus() === SCHOOL_STATUS_ACTIVE ? 'btn-primary' : 'btn-outline-secondary'"
+            (click)="setStatusFilter(SCHOOL_STATUS_ACTIVE)"
+          >
+            Active
+          </button>
+          <button
+            type="button"
+            class="btn"
+            [ngClass]="selectedStatus() === SCHOOL_STATUS_DEACTIVATED ? 'btn-primary' : 'btn-outline-secondary'"
+            (click)="setStatusFilter(SCHOOL_STATUS_DEACTIVATED)"
+          >
+            Deactivated
+          </button>
+        </div>
+      </div>
+    </div>
+
+    @if (errorMessage()) {
+      <div class="alert alert-danger d-flex align-items-center justify-content-between" role="alert">
+        <span>{{ errorMessage() }}</span>
+        <button type="button" class="btn btn-sm btn-outline-danger" (click)="loadSchools()">Retry</button>
+      </div>
+    }
+
+    <div class="card tbl-card">
+      <div class="table-responsive" [class.table-updating]="isUpdating()">
+        @if (isUpdating()) {
+          <div class="table-loading-overlay">
+            <div class="table-loading-bar"></div>
+          </div>
+        }
+        <table class="table table-hover mb-0">
+          <thead>
+            <tr>
+              <th class="text-nowrap">NAME</th>
+              <th class="text-nowrap" style="width: 140px;">STATUS</th>
+              <th>ALLOWED DOMAINS</th>
+              <th class="text-end text-nowrap pe-4" style="width: 70px;">ACTIONS</th>
+            </tr>
+          </thead>
+          <tbody>
+            @if (isInitialLoading()) {
+              <tr>
+                <td colspan="4" class="text-center py-5 text-muted">
+                  <div class="spinner-border spinner-border-sm text-primary me-2" role="status"></div>
+                  Loading schools...
+                </td>
+              </tr>
+            } @else if (schools().length === 0) {
+              <tr>
+                <td colspan="4" class="text-center py-5 text-muted">
+                  @if (searchTerm() || selectedStatus() !== SCHOOL_STATUS_ALL) {
+                    No schools match the current filters.
+                    <button type="button" class="btn btn-link btn-sm p-0 align-baseline" (click)="clearSearch(); setStatusFilter(SCHOOL_STATUS_ALL)">
+                      Clear filters
+                    </button>
+                  } @else {
+                    No schools registered yet.
+                  }
+                </td>
+              </tr>
+            } @else {
+              @for (school of schools(); track school.id) {
+                <tr>
+                  <td>
+                    <span class="f-w-500 d-block text-truncate" [title]="school.name">{{ school.name }}</span>
+                    <small class="text-muted">Created {{ school.createdAt | date: 'mediumDate' }}</small>
+                  </td>
+                  <td class="text-nowrap">
+                    <span class="status-indicator">
+                      <i class="badge-circle {{ getStatusBadgeClass(school.status) }} me-2"></i>
+                      <span>{{ school.status | titlecase }}</span>
+                    </span>
+                  </td>
+                  <td>
+                    @if ((school.domains ?? []).length === 0) {
+                      <span class="text-muted">No restriction (any email domain)</span>
+                    } @else {
+                      <span class="d-inline-flex flex-wrap gap-1">
+                        @for (domain of visibleDomains(school); track domain) {
+                          <span class="badge bg-light-secondary border border-secondary">{{ domain }}</span>
+                        }
+                        @if (hiddenDomainCount(school) > 0) {
+                          <span class="badge bg-light-secondary border border-secondary">+{{ hiddenDomainCount(school) }} more</span>
+                        }
+                      </span>
+                    }
+                  </td>
+                  <td class="text-end text-nowrap pe-4">
+                    @if (canChangeStatus()) {
+                      <div class="d-inline-block" ngbDropdown container="body" placement="bottom-end">
+                        <button
+                          type="button"
+                          class="btn btn-icon btn-link-secondary dropdown-toggle arrow-none"
+                          ngbDropdownToggle
+                          title="Actions"
+                          aria-label="School actions"
+                        >
+                          <i class="ti ti-dots-vertical f-18"></i>
+                        </button>
+                        <div class="dropdown-menu dropdown-menu-end shadow" ngbDropdownMenu>
+                          @if (isDeactivated(school)) {
+                            <button type="button" class="dropdown-item text-success" (click)="openReactivateModal(school, $event)" ngbDropdownItem>
+                              <i class="ti ti-check text-success me-2 f-15"></i>
+                              <span>Reactivate School</span>
+                            </button>
+                          } @else {
+                            <button type="button" class="dropdown-item text-danger" (click)="openDeactivateModal(school, $event)" ngbDropdownItem>
+                              <i class="ti ti-ban text-danger me-2 f-15"></i>
+                              <span>Deactivate School</span>
+                            </button>
+                          }
+                        </div>
+                      </div>
+                    } @else {
+                      <span class="text-muted text-sm">Read only</span>
+                    }
+                  </td>
+                </tr>
+              }
+            }
+          </tbody>
+        </table>
+      </div>
+
+      <div class="card-footer d-flex align-items-center justify-content-between flex-wrap gap-2 py-2">
+        <span class="text-muted text-sm">
+          Showing page {{ currentPage() }} of {{ totalPages() }} ({{ totalSchools() }} total schools)
+        </span>
+        <div class="d-flex align-items-center gap-2">
+          <select
+            class="form-select form-select-sm"
+            style="width: 75px;"
+            aria-label="Schools per page"
+            [ngModel]="pageSize()"
+            (ngModelChange)="changePageSize($event)"
+          >
+            <option [ngValue]="10">10</option>
+            <option [ngValue]="25">25</option>
+            <option [ngValue]="50">50</option>
+          </select>
+
+          <div class="btn-group btn-group-sm">
+            <button type="button" class="btn btn-outline-secondary" [disabled]="currentPage() <= 1" (click)="goToPage(currentPage() - 1)">
+              Previous
+            </button>
+            <button type="button" class="btn btn-outline-secondary" [disabled]="currentPage() >= totalPages()" (click)="goToPage(currentPage() + 1)">
+              Next
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Confirmation modal: one component, the title/message follow the pending action -->
+<app-confirmation-modal
+  [isOpen]="modalAction() === 'deactivate'"
+  title="Deactivate School"
+  message="Are you sure you want to deactivate this school? Its users can no longer sign in or refresh their sessions. All data (domains, users, groups, documents) is kept, and you can reactivate it later."
+  [detailText]="'School: ' + (targetSchool()?.name || '')"
+  confirmText="Deactivate School"
+  confirmButtonClass="btn-danger"
+  [isLoading]="modalLoading()"
+  (confirmed)="confirmModalAction()"
+  (cancelled)="closeModal()"
+/>
+
+<app-confirmation-modal
+  [isOpen]="modalAction() === 'reactivate'"
+  title="Reactivate School"
+  message="Are you sure you want to reactivate this school? Its users will be able to sign in again."
+  [detailText]="'School: ' + (targetSchool()?.name || '')"
+  confirmText="Reactivate School"
+  confirmButtonClass="btn-success"
+  [isLoading]="modalLoading()"
+  (confirmed)="confirmModalAction()"
+  (cancelled)="closeModal()"
+/>
