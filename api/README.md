@@ -273,6 +273,25 @@ Each section is included only if the caller may read it — users (`users:read`)
 series and recent activity (`audit:read`) — and every number is scoped like the matching list endpoint,
 so a school admin gets their own school's numbers from the same URL.
 
+### Servers and database: `GET /system/status` (platform administrators, `system:manage`)
+
+The page behind **Security & Sessions → Servers & Database**. One read-only call answers "is the platform
+alive, and how much is in it?", and nothing in it is scoped to a school because it describes the
+deployment rather than a tenant:
+
+- `server` — uptime, start time, Node version, platform/arch, pid, memory (RSS, heap used/total, external)
+  and CPU (cores, load average, process user/system time).
+- `database` — connection status and probe latency, MySQL version, schema name, host/port, server uptime,
+  threads connected / running, `max_connections`, data + index size of the schema, table count and the
+  estimated row count from `information_schema`.
+- `statistics` — users by status, schools by status, roles, groups, active assignments, documents, spaces,
+  audit events (with the newest `seq`) and active sessions.
+
+A field the account cannot read (for example `SHOW GLOBAL STATUS` without the privilege) comes back as
+`null` and the database status drops to `degraded` instead of failing the request, so the page still tells
+you the server is up. `system:manage` is platform-scoped: a school administrator, content manager or
+student gets 403, and the web page is hidden from them as well.
+
 ### Dev-only routes (until #8 / #10 exist)
 
 With `AUTH_DEV_TOOLS=true` (and `NODE_ENV` not `production`), Swagger shows

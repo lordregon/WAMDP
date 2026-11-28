@@ -1,0 +1,72 @@
+.stat-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 14px;
+}
+
+.stat {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 14px;
+  border: 1px solid rgba(0, 0, 0, 0.07);
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.015);
+
+  .stat-label {
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: #6c757d;
+  }
+
+  .stat-value {
+    font-size: 22px;
+    font-weight: 600;
+    line-height: 1.2;
+  }
+
+  .stat-sub {
+    font-size: 12px;
+    color: #6c757d;
+  }
+}
+
+.dot-sep {
+  margin: 0 4px;
+  color: #adb5bd;
+}
+
+.progress {
+  background-color: rgba(0, 0, 0, 0.07);
+  border-radius: 3px;
+}
+
+.detail-list {
+  font-size: 13px;
+
+  dt {
+    color: #6c757d;
+    font-weight: 500;
+  }
+
+  dd {
+    margin-bottom: 6px;
+  }
+}
+
+.btn-sm {
+  font-size: 12px;
+  font-weight: 500;
+  border-radius: 4px;
+  padding: 4px 10px;
+  transition: all 0.15s ease-in-out;
+
+  &:hover:not(:disabled) {
+    transform: translateY(-1px);
+  }
+}
+
+.table-responsive {
+  position: relative;
+}

@@ -194,7 +194,9 @@ describe('PortalSessionService & Role Adaptation (Issue #92)', () => {
       'documents',
       'conversations',
       'metrics',
-      'audit'
+      'audit',
+      // #54: Servers & Database sits under Security & Sessions and is platform-only.
+      'system'
     ]);
     expect(service.defaultLandingUrl()).toBe('/admin/dashboard/default');
     expect(service.showSchoolSelector()).toBe(false);
