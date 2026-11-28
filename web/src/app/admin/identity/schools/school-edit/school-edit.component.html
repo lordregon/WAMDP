@@ -1,0 +1,201 @@
+<!-- Create / edit a school (#54, Section 4.5) -->
+<div class="d-flex align-items-center justify-content-between mb-3 flex-wrap gap-2">
+  <div>
+    <h5 class="mb-1">{{ isEditMode() ? 'Edit School' : 'New School' }}</h5>
+    <p class="mb-0 text-muted text-sm">
+      @if (isEditMode()) {
+        Update this institution's name, allowed email domains and settings.
+      } @else {
+        Register an institution. Its users sign in with the email domains you allow here.
+      }
+    </p>
+  </div>
+  <a routerLink="/admin/schools" class="btn btn-sm btn-outline-secondary">
+    <i class="ti ti-arrow-left me-1"></i>
+    Back to schools
+  </a>
+</div>
+
+@if (loadError()) {
+  <div class="alert alert-danger d-flex align-items-center justify-content-between" role="alert">
+    <span>{{ loadError() }}</span>
+    @if (schoolId(); as id) {
+      <button type="button" class="btn btn-sm btn-outline-danger" (click)="loadSchool(id)">Try again</button>
+    }
+  </div>
+}
+
+@if (isLoading()) {
+  <div class="card">
+    <div class="card-body text-center py-5 text-muted">
+      <div class="spinner-border spinner-border-sm text-primary me-2" role="status"></div>
+      Loading the school...
+    </div>
+  </div>
+} @else {
+  <div class="row">
+    <div class="col-12 col-xl-8">
+      <div class="card">
+        <div class="card-header">
+          <h5 class="mb-0">School details</h5>
+        </div>
+        <div class="card-body">
+          @if (submitError()) {
+            <div class="alert alert-danger" role="alert">
+              <i class="ti ti-alert-circle me-1"></i>
+              {{ submitError() }}
+            </div>
+          }
+
+          <form [formGroup]="form" (ngSubmit)="submit()" novalidate>
+            <!-- Name -->
+            <div class="mb-3">
+              <label class="form-label" for="school-name">School name <span class="text-danger">*</span></label>
+              <input
+                type="text"
+                id="school-name"
+                class="form-control"
+                [class.is-invalid]="fieldError('name')"
+                formControlName="name"
+                placeholder="Polytechnic Engineering Institute"
+                autocomplete="organization"
+              />
+              @if (fieldError('name')) {
+                <div class="invalid-feedback d-block">{{ fieldError('name') }}</div>
+              } @else {
+                <div class="form-text">Must be unique. It is what the school is listed by everywhere.</div>
+              }
+            </div>
+
+            <!-- Allowed domains -->
+            <div class="mb-3">
+              <label class="form-label" for="school-domains">Allowed email domains</label>
+              <input
+                type="text"
+                id="school-domains"
+                class="form-control"
+                [class.is-invalid]="fieldError('allowedDomains')"
+                formControlName="allowedDomains"
+                placeholder="polytechnic.edu, students.polytechnic.edu"
+              />
+              @if (fieldError('allowedDomains')) {
+                <div class="invalid-feedback d-block">{{ fieldError('allowedDomains') }}</div>
+              } @else {
+                <div class="form-text">
+                  Comma-separated, without `@`. Emails from these domains (or their subdomains) may be invited
+                  and may sign in with Google. Leave empty to restrict nothing.
+                </div>
+              }
+              @if (domainList().length > 0) {
+                <div class="d-flex flex-wrap gap-1 mt-2">
+                  @for (domain of domainList(); track domain) {
+                    <span class="badge bg-light-secondary border border-secondary">{{ domain }}</span>
+                  }
+                </div>
+              }
+            </div>
+
+            <!-- Settings (JSON) -->
+            <div class="mb-3">
+              <label class="form-label" for="school-settings">Settings (JSON, optional)</label>
+              <textarea
+                id="school-settings"
+                class="form-control font-monospace"
+                rows="4"
+                [class.is-invalid]="fieldError('settingsJson')"
+                formControlName="settingsJson"
+                placeholder="{ &quot;maxUsers&quot;: 500 }"
+              ></textarea>
+              @if (fieldError('settingsJson')) {
+                <div class="invalid-feedback d-block">{{ fieldError('settingsJson') }}</div>
+              } @else {
+                <div class="form-text">A JSON object. Leave empty to keep no settings.</div>
+              }
+            </div>
+
+            <div class="d-flex align-items-center gap-2">
+              <button type="submit" class="btn btn-primary" [disabled]="isSaving()">
+                @if (isSaving()) {
+                  <span class="spinner-border spinner-border-sm me-1" role="status"></span>
+                }
+                {{ isEditMode() ? 'Save changes' : 'Create school' }}
+              </button>
+              <button type="button" class="btn btn-outline-secondary" [disabled]="isSaving()" (click)="cancel()">
+                Cancel
+              </button>
+            </div>
+          </form>
+        </div>
+      </div>
+    </div>
+
+    <!-- Status: read-only here; deactivate/reactivate are platform-only actions with a confirmation -->
+    @if (isEditMode() && school(); as existing) {
+      <div class="col-12 col-xl-4">
+        <div class="card">
+          <div class="card-header">
+            <h5 class="mb-0">Status</h5>
+          </div>
+          <div class="card-body">
+            <p class="mb-3">
+              <span class="badge" [ngClass]="isDeactivated() ? 'bg-light-danger border border-danger text-danger' : 'bg-light-success border border-success text-success'">
+                {{ existing.status | titlecase }}
+              </span>
+            </p>
+            <dl class="row mb-3 detail-list">
+              <dt class="col-5">Created</dt>
+              <dd class="col-7">{{ existing.createdAt | date: 'mediumDate' }}</dd>
+              <dt class="col-5">Last update</dt>
+              <dd class="col-7">{{ existing.updatedAt | date: 'medium' }}</dd>
+            </dl>
+
+            @if (canChangeStatus()) {
+              @if (isDeactivated()) {
+                <button type="button" class="btn btn-sm btn-success" (click)="openStatusModal('reactivate')">
+                  <i class="ti ti-check me-1"></i>
+                  Reactivate school
+                </button>
+              } @else {
+                <button type="button" class="btn btn-sm btn-danger" (click)="openStatusModal('deactivate')">
+                  <i class="ti ti-ban me-1"></i>
+                  Deactivate school
+                </button>
+              }
+              <p class="text-muted text-sm mb-0 mt-2">
+                Deactivation blocks sign-in and refresh; the data is kept.
+              </p>
+            } @else {
+              <p class="text-muted text-sm mb-0">
+                Only a platform administrator can deactivate or reactivate a school.
+              </p>
+            }
+          </div>
+        </div>
+      </div>
+    }
+  </div>
+}
+
+<app-confirmation-modal
+  [isOpen]="modalAction() === 'deactivate'"
+  title="Deactivate School"
+  message="Are you sure you want to deactivate this school? Its users can no longer sign in or refresh their sessions. All data is kept, and you can reactivate it later."
+  [detailText]="'School: ' + (school()?.name || '')"
+  confirmText="Deactivate School"
+  confirmButtonClass="btn-danger"
+  [isLoading]="modalLoading()"
+  (confirmed)="confirmStatusChange()"
+  (cancelled)="closeModal()"
+/>
+
+<app-confirmation-modal
+  [isOpen]="modalAction() === 'reactivate'"
+  title="Reactivate School"
+  message="Are you sure you want to reactivate this school? Its users will be able to sign in again."
+  [detailText]="'School: ' + (school()?.name || '')"
+  confirmText="Reactivate School"
+  confirmButtonClass="btn-success"
+  [isLoading]="modalLoading()"
+  (confirmed)="confirmStatusChange()"
+  (cancelled)="closeModal()"
+/>

@@ -1,6 +1,7 @@
 import { CommonModule } from '@angular/common';
 import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
+import { RouterLink } from '@angular/router';
 import { NgbDropdownModule } from '@ng-bootstrap/ng-bootstrap';
 import { GoeyToastService } from 'goey-toast-angular';
 import { CardComponent } from '../../../theme/shared/components/card/card.component';
@@ -25,7 +26,7 @@ import { SchoolManagementService } from '../services/school-management.service';
 @Component({
   selector: 'app-school-list',
   standalone: true,
-  imports: [CommonModule, FormsModule, CardComponent, ConfirmationModalComponent, NgbDropdownModule],
+  imports: [CommonModule, FormsModule, RouterLink, CardComponent, ConfirmationModalComponent, NgbDropdownModule],
   templateUrl: './school-list.component.html',
   styleUrls: ['./school-list.component.scss']
 })
@@ -68,6 +69,12 @@ export class SchoolListComponent implements OnInit {
 
   /** Platform-only, exactly like `PATCH /schools/{id}/deactivate|reactivate` (`schools:delete`). */
   readonly canChangeStatus = computed<boolean>(() => this.session.hasPermission('schools:delete'));
+
+  /** `schools:update` (`PATCH /schools/{id}`): the platform admin, or a school admin on their own school. */
+  readonly canEdit = computed<boolean>(() => this.session.hasPermission('schools:update'));
+
+  /** `POST /schools` is platform-only (`schools:create`), so the "New school" button is too (#54). */
+  readonly canCreate = computed<boolean>(() => this.session.hasPermission('schools:create'));
 
   /** School admins read their own school only: the badge makes that explicit. */
   readonly scopedSchoolName = computed<string | null>(() =>

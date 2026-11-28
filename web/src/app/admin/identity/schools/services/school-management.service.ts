@@ -2,7 +2,14 @@ import { HttpClient, HttpErrorResponse, HttpParams } from '@angular/common/http'
 import { Injectable, inject } from '@angular/core';
 import { Observable, catchError, throwError } from 'rxjs';
 import { environment } from 'src/environments/environment';
-import { PaginatedSchools, SCHOOL_STATUS_ALL, SchoolEntity, SchoolListFilter } from '../models/school.model';
+import {
+  CreateSchoolPayload,
+  PaginatedSchools,
+  SCHOOL_STATUS_ALL,
+  SchoolEntity,
+  SchoolListFilter,
+  UpdateSchoolPayload
+} from '../models/school.model';
 
 /**
  * Schools of the platform (`GET /schools`, #53).
@@ -40,6 +47,20 @@ export class SchoolManagementService {
   getSchoolById(id: string): Observable<SchoolEntity> {
     return this.http
       .get<SchoolEntity>(`${this.apiUrl}/schools/${id}`)
+      .pipe(catchError((error) => throwError(() => error)));
+  }
+
+  /** `POST /schools` (platform admin, `schools:create`): 409 when the name or a domain is taken. */
+  createSchool(payload: CreateSchoolPayload): Observable<SchoolEntity> {
+    return this.http
+      .post<SchoolEntity>(`${this.apiUrl}/schools`, payload)
+      .pipe(catchError((error) => throwError(() => error)));
+  }
+
+  /** `PATCH /schools/{id}` (`schools:update`; a school admin only for their own school). */
+  updateSchool(id: string, payload: UpdateSchoolPayload): Observable<SchoolEntity> {
+    return this.http
+      .patch<SchoolEntity>(`${this.apiUrl}/schools/${id}`, payload)
       .pipe(catchError((error) => throwError(() => error)));
   }
 

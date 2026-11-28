@@ -62,6 +62,34 @@ describe('SchoolManagementService (#53)', () => {
     req.flush(page([]));
   });
 
+  it('creates a school through POST /schools with the domains as one comma-separated line', () => {
+    let created: SchoolEntity | undefined;
+    service
+      .createSchool({ name: 'New School', allowedDomains: 'new.edu,other.edu', settings: { maxUsers: 100 } })
+      .subscribe((res) => (created = res));
+
+    const req = httpMock.expectOne(`${environment.apiUrl}/schools`);
+    expect(req.request.method).toBe('POST');
+    expect(req.request.body).toEqual({
+      name: 'New School',
+      allowedDomains: 'new.edu,other.edu',
+      settings: { maxUsers: 100 }
+    });
+    req.flush({ ...school, id: 'school-new', name: 'New School' });
+
+    expect(created?.name).toBe('New School');
+  });
+
+  it('updates a school through PATCH /schools/{id}', () => {
+    service.updateSchool(school.id, { name: 'Renamed', allowedDomains: '' }).subscribe();
+
+    const req = httpMock.expectOne(`${environment.apiUrl}/schools/${school.id}`);
+    expect(req.request.method).toBe('PATCH');
+    // `''` clears the list, which the API reads as "this school restricts nothing".
+    expect(req.request.body).toEqual({ name: 'Renamed', allowedDomains: '' });
+    req.flush({ ...school, name: 'Renamed', allowedDomains: '', domains: [] });
+  });
+
   it('deactivates a school through PATCH /schools/{id}/deactivate', () => {
     let updated: SchoolEntity | undefined;
     service.deactivateSchool(school.id).subscribe((res) => (updated = res));

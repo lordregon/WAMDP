@@ -34,3 +34,21 @@ export interface SchoolListFilter {
 export const SCHOOL_STATUS_ALL = 'ALL';
 export const SCHOOL_STATUS_ACTIVE = 'active';
 export const SCHOOL_STATUS_DEACTIVATED = 'deactivated';
+
+/**
+ * Body of `POST /schools` (CreateSchoolDto). `allowedDomains` is the comma-separated form the API
+ * stores in `schools.allowed_domains` and mirrors into `school_domains`; empty means "no restriction".
+ */
+export interface CreateSchoolPayload {
+  name: string;
+  allowedDomains?: string;
+  settings?: Record<string, unknown>;
+  status?: string;
+}
+
+/** Body of `PATCH /schools/{id}` (UpdateSchoolDto): only the fields that are sent are changed. */
+export interface UpdateSchoolPayload {
+  name?: string;
+  allowedDomains?: string;
+  settings?: Record<string, unknown>;
+}

@@ -1,0 +1,37 @@
+.btn-sm {
+  font-size: 12px;
+  font-weight: 500;
+  border-radius: 4px;
+  padding: 4px 10px;
+  transition: all 0.15s ease-in-out;
+
+  &:hover:not(:disabled) {
+    transform: translateY(-1px);
+  }
+}
+
+.detail-list {
+  font-size: 13px;
+
+  dt {
+    color: #6c757d;
+    font-weight: 500;
+  }
+
+  dd {
+    margin-bottom: 6px;
+  }
+}
+
+textarea.font-monospace {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 13px;
+}
+
+.invalid-feedback {
+  font-size: 12px;
+}
+
+.form-text {
+  font-size: 12px;
+}
