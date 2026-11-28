@@ -99,20 +99,30 @@ describe('SchoolEditComponent (#54)', () => {
       expect(component.fieldError('allowedDomains')).toContain('not-a-domain');
     });
 
-    it('refuses settings that are not a JSON object', () => {
-      component.form.patchValue({ name: 'New School', settingsJson: '[1, 2]' });
+    it('refuses a user limit below 1 and an invalid contact email', () => {
+      component.form.patchValue({ name: 'New School', maxUsers: '0', contactEmail: 'not-an-email' });
       component.submit();
 
       expect(mockService.createSchool).not.toHaveBeenCalled();
-      expect(component.fieldError('settingsJson')).toContain('JSON object');
+      expect(component.fieldError('maxUsers')).toContain('at least 1');
+      expect(component.fieldError('contactEmail')).toContain('valid email');
     });
 
-    it('creates the school with trimmed, deduplicated domains and goes back to the list', () => {
+    it('offers the capabilities as checkboxes, not a JSON field', () => {
+      expect(component.featureOptions.map((feature) => feature.key)).toEqual(['rag', 'offline', 'images']);
+      expect(component.form.controls.features.getRawValue()).toEqual({ rag: false, offline: false, images: false });
+      // No raw JSON control is exposed any more.
+      expect((component.form.controls as Record<string, unknown>)['settingsJson']).toBeUndefined();
+    });
+
+    it('creates the school with trimmed, deduplicated domains and the ticked capabilities', () => {
       platformAdmin();
       component.form.patchValue({
         name: '  New School  ',
         allowedDomains: 'New.edu, new.edu , other.edu',
-        settingsJson: '{"maxUsers": 100}'
+        maxUsers: '100',
+        contactEmail: 'admin@new.edu',
+        features: { rag: true, offline: false, images: true }
       });
 
       component.submit();
@@ -120,9 +130,21 @@ describe('SchoolEditComponent (#54)', () => {
       expect(mockService.createSchool).toHaveBeenCalledWith({
         name: 'New School',
         allowedDomains: 'new.edu,other.edu',
-        settings: { maxUsers: 100 }
+        settings: { maxUsers: 100, contactEmail: 'admin@new.edu', features: ['rag', 'images'] }
       });
       expect(router.navigate).toHaveBeenCalledWith(['/admin/schools']);
+    });
+
+    it('leaves the optional settings out of the payload when nothing was filled', () => {
+      component.form.patchValue({ name: 'Plain School' });
+
+      component.submit();
+
+      expect(mockService.createSchool).toHaveBeenCalledWith({
+        name: 'Plain School',
+        allowedDomains: '',
+        settings: {}
+      });
     });
 
     it('shows the backend message when the API refuses the name (409)', () => {
@@ -143,13 +165,38 @@ describe('SchoolEditComponent (#54)', () => {
       await setup('school-1');
     });
 
-    it('loads the school and prefills every field', () => {
+    it('loads the school and prefills the typed settings controls', () => {
       expect(component.isEditMode()).toBe(true);
       expect(mockService.getSchoolById).toHaveBeenCalledWith('school-1');
       expect(component.form.controls.name.value).toBe('Polytechnic Institute');
       expect(component.form.controls.allowedDomains.value).toBe('polytechnic.edu, students.polytechnic.edu');
-      expect(JSON.parse(component.form.controls.settingsJson.value)).toEqual({ maxUsers: 500 });
+      expect(component.form.controls.maxUsers.value).toBe('500');
+      expect(component.form.controls.contactEmail.value).toBe('');
+      expect(component.form.controls.features.getRawValue()).toEqual({ rag: false, offline: false, images: false });
       expect(component.isLoading()).toBe(false);
+    });
+
+    it('keeps the settings keys it does not edit, and says so', () => {
+      mockService.getSchoolById.mockReturnValueOnce(
+        of({ ...school, settings: { maxUsers: 500, theme: 'dark', features: ['rag'] } })
+      );
+
+      component.loadSchool('school-1');
+      fixture.detectChanges();
+
+      expect(component.preservedKeys()).toEqual(['theme']);
+      expect(component.form.controls.features.getRawValue().rag).toBe(true);
+
+      // Change one of the edited settings; the keys the form does not understand travel back untouched.
+      component.form.patchValue({ name: 'Renamed Institute', maxUsers: '750' });
+      component.submit();
+
+      expect(mockService.updateSchool).toHaveBeenCalledWith(
+        'school-1',
+        expect.objectContaining({
+          settings: { theme: 'dark', maxUsers: 750, features: ['rag'] }
+        })
+      );
     });
 
     it('saves through PATCH and refreshes the list', () => {
@@ -160,11 +207,22 @@ describe('SchoolEditComponent (#54)', () => {
       expect(mockService.updateSchool).toHaveBeenCalledWith('school-1', {
         name: 'Renamed Institute',
         allowedDomains: 'polytechnic.edu',
-        // The settings field was prefilled from the API and is posted back unchanged (the API audits only
-        // the fields that actually moved, so this stays a no-op for them).
-        settings: { maxUsers: 500 }
+        // Settings were prefilled from the API and not touched: they are left out of the PATCH, so the API
+        // keeps them and the audit trail does not report a settings change that did not happen.
+        settings: undefined
       });
       expect(router.navigate).toHaveBeenCalledWith(['/admin/schools']);
+    });
+
+    it('sends the settings when one of the controls was changed', () => {
+      component.form.patchValue({ name: 'Renamed Institute', maxUsers: '750' });
+
+      component.submit();
+
+      expect(mockService.updateSchool).toHaveBeenCalledWith(
+        'school-1',
+        expect.objectContaining({ settings: { maxUsers: 750 } })
+      );
     });
 
     it('shows the backend message when a domain belongs to another school (409)', () => {

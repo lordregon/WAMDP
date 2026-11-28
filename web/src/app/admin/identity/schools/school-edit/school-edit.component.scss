@@ -23,9 +23,39 @@
   }
 }
 
-textarea.font-monospace {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 13px;
+// Capabilities are a short list of checkboxes: give each one room for its description.
+.settings-fieldset {
+  border: 1px solid rgba(0, 0, 0, 0.08);
+  border-radius: 8px;
+  padding: 14px 16px 16px;
+
+  legend {
+    float: none;
+    width: auto;
+    padding: 0 6px;
+    margin: 0 0 4px -6px;
+    font-size: 13px;
+  }
+}
+
+.feature-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+
+  .form-check {
+    padding-left: 1.75em;
+    margin-bottom: 0;
+  }
+
+  .form-check-input {
+    margin-left: -1.75em;
+  }
+
+  .form-check-label {
+    font-size: 13px;
+    cursor: pointer;
+  }
 }
 
 .invalid-feedback {

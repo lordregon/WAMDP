@@ -95,23 +95,76 @@
               }
             </div>
 
-            <!-- Settings (JSON) -->
-            <div class="mb-3">
-              <label class="form-label" for="school-settings">Settings (JSON, optional)</label>
-              <textarea
-                id="school-settings"
-                class="form-control font-monospace"
-                rows="4"
-                [class.is-invalid]="fieldError('settingsJson')"
-                formControlName="settingsJson"
-                placeholder="{ &quot;maxUsers&quot;: 500 }"
-              ></textarea>
-              @if (fieldError('settingsJson')) {
-                <div class="invalid-feedback d-block">{{ fieldError('settingsJson') }}</div>
-              } @else {
-                <div class="form-text">A JSON object. Leave empty to keep no settings.</div>
+            <!-- Settings: typed controls instead of a raw JSON box (#54) -->
+            <fieldset class="mb-3 settings-fieldset">
+              <legend class="form-label mb-1">Capabilities and limits</legend>
+              <p class="text-muted text-sm mb-2">Tick what this school may use. Nothing ticked is fine too.</p>
+
+              <div class="feature-list" formGroupName="features">
+                @for (feature of featureOptions; track feature.key) {
+                  <div class="form-check">
+                    <input
+                      class="form-check-input"
+                      type="checkbox"
+                      [id]="'feature-' + feature.key"
+                      [formControlName]="feature.key"
+                    />
+                    <label class="form-check-label" [for]="'feature-' + feature.key">
+                      <span class="f-w-500">{{ feature.label }}</span>
+                      <span class="d-block text-muted text-sm">{{ feature.description }}</span>
+                    </label>
+                  </div>
+                }
+              </div>
+
+              <div class="row mt-3">
+                <div class="col-md-6">
+                  <label class="form-label" for="school-max-users">Maximum users</label>
+                  <input
+                    type="number"
+                    id="school-max-users"
+                    class="form-control"
+                    [class.is-invalid]="fieldError('maxUsers')"
+                    formControlName="maxUsers"
+                    min="1"
+                    step="1"
+                    placeholder="No limit"
+                  />
+                  @if (fieldError('maxUsers')) {
+                    <div class="invalid-feedback d-block">{{ fieldError('maxUsers') }}</div>
+                  } @else {
+                    <div class="form-text">Leave empty for no limit.</div>
+                  }
+                </div>
+
+                <div class="col-md-6">
+                  <label class="form-label" for="school-contact-email">Contact email</label>
+                  <input
+                    type="email"
+                    id="school-contact-email"
+                    class="form-control"
+                    [class.is-invalid]="fieldError('contactEmail')"
+                    formControlName="contactEmail"
+                    placeholder="admin@school.edu"
+                  />
+                  @if (fieldError('contactEmail')) {
+                    <div class="invalid-feedback d-block">{{ fieldError('contactEmail') }}</div>
+                  } @else {
+                    <div class="form-text">Who the platform reaches about this school.</div>
+                  }
+                </div>
+              </div>
+
+              @if (preservedKeys().length > 0) {
+                <div class="alert alert-light border mt-3 mb-0 py-2 px-3 text-sm">
+                  <i class="ti ti-info-circle me-1"></i>
+                  This school also holds settings this form does not edit; they are kept as they are:
+                  @for (key of preservedKeys(); track key) {
+                    <span class="badge bg-light-secondary border border-secondary ms-1">{{ key }}</span>
+                  }
+                </div>
               }
-            </div>
+            </fieldset>
 
             <div class="d-flex align-items-center gap-2">
               <button type="submit" class="btn btn-primary" [disabled]="isSaving()">

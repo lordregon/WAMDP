@@ -35,6 +35,38 @@ export const SCHOOL_STATUS_ALL = 'ALL';
 export const SCHOOL_STATUS_ACTIVE = 'active';
 export const SCHOOL_STATUS_DEACTIVATED = 'deactivated';
 
+/** Keys of `schools.settings` the portal knows how to edit (`maxUsers`, `contactEmail`, `features`). */
+export const SCHOOL_SETTING_MAX_USERS = 'maxUsers';
+export const SCHOOL_SETTING_CONTACT_EMAIL = 'contactEmail';
+export const SCHOOL_SETTING_FEATURES = 'features';
+
+/**
+ * The capabilities a school can be given, stored as `settings.features: string[]`.
+ *
+ * These are the documented values of the field; any other key already stored on a school is preserved
+ * untouched by the form, so an older or hand-made setting is never silently dropped.
+ */
+export const SCHOOL_FEATURE_OPTIONS = [
+  {
+    key: 'rag',
+    label: 'RAG answers',
+    description: 'Answers are generated from the school’s own documents.'
+  },
+  {
+    key: 'offline',
+    label: 'Offline access',
+    description: 'Members can sync documents to the mobile app and ask while offline.'
+  },
+  {
+    key: 'images',
+    label: 'Image attachments',
+    description: 'Documents may include images in the viewer.'
+  }
+] as const;
+
+export type SchoolFeatureKey = (typeof SCHOOL_FEATURE_OPTIONS)[number]['key'];
+
+
 /**
  * Body of `POST /schools` (CreateSchoolDto). `allowedDomains` is the comma-separated form the API
  * stores in `schools.allowed_domains` and mirrors into `school_domains`; empty means "no restriction".
