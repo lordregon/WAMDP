@@ -207,6 +207,8 @@ describe('PortalSessionService & Role Adaptation (Issue #92)', () => {
       'assignments',
       // #54: Groups sits with the other Identity & Access pages (groups:read).
       'groups',
+      // #58: inviting a person, single or in bulk (users:invite).
+      'invite',
       'spaces',
       'documents',
       'conversations',
@@ -233,6 +235,8 @@ describe('PortalSessionService & Role Adaptation (Issue #92)', () => {
       'assignments',
       // #54: school admins manage the groups of their own school.
       'groups',
+      // #58: school admins invite too (users:invite), single or in bulk.
+      'invite',
       'spaces',
       'documents',
       'conversations',

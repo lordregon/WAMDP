@@ -1,19 +1,48 @@
 <div class="d-flex align-items-center justify-content-between mb-3 flex-wrap gap-2">
   <div>
-    <h5 class="mb-1">{{ invitation() ? 'Invitation created' : 'Invite a User' }}</h5>
+    <h5 class="mb-1">{{ invitation() ? 'Invitation created' : 'Invite Users' }}</h5>
     <p class="mb-0 text-muted text-sm">
       @if (invitation()) {
         This is what the invitation email will say. Mail delivery is being wired up; everything below is
         ready to be sent.
+      } @else if (mode() === 'bulk') {
+        Invite a whole class at once: paste a CSV or a JSON list, check the preview, then send. Each row is
+        invited on its own, so one bad line does not stop the others.
       } @else {
         The person joins with their school email (Google sign-in) — no password is set here.
       }
     </p>
   </div>
-  <a routerLink="/admin/users" class="btn btn-sm btn-outline-secondary">
-    <i class="ti ti-arrow-left me-1"></i>
-    Back to users
-  </a>
+  <div class="d-flex align-items-center gap-2">
+    @if (!invitation()) {
+      <div class="btn-group btn-group-sm" role="group" aria-label="Invitation mode">
+        <button
+          type="button"
+          class="btn"
+          id="mode-single"
+          [ngClass]="mode() === 'single' ? 'btn-primary' : 'btn-outline-secondary'"
+          (click)="setMode('single')"
+        >
+          <i class="ti ti-user-plus me-1"></i>
+          One person
+        </button>
+        <button
+          type="button"
+          class="btn"
+          id="mode-bulk"
+          [ngClass]="mode() === 'bulk' ? 'btn-primary' : 'btn-outline-secondary'"
+          (click)="setMode('bulk')"
+        >
+          <i class="ti ti-users me-1"></i>
+          Bulk (CSV / JSON)
+        </button>
+      </div>
+    }
+    <a routerLink="/admin/users" class="btn btn-sm btn-outline-secondary">
+      <i class="ti ti-arrow-left me-1"></i>
+      Back to users
+    </a>
+  </div>
 </div>
 
 @if (invitation(); as sent) {
@@ -23,7 +52,7 @@
       <div class="card invite-confirmation">
         <div class="card-body">
           <div class="d-flex align-items-start gap-3 mb-3">
-            <span class="confirmation-mark"><i class="ti ti-mail-check"></i></span>
+            <span class="confirmation-mark"><i class="ti ti-mail"></i></span>
             <div>
               <h5 class="mb-1">Invitation ready for {{ sent.email }}</h5>
               <p class="mb-0 text-muted text-sm">
@@ -111,6 +140,230 @@
       </div>
     </div>
   </div>
+} @else if (mode() === 'bulk') {
+<!-- Bulk invitation: CSV or JSON, with the columns/schema spelled out and a row-by-row preview (#58) -->
+<div class="row">
+  <div class="col-12 col-xl-8">
+    <div class="card">
+      <div class="card-header d-flex align-items-center justify-content-between flex-wrap gap-2">
+        <h5 class="mb-0">Bulk invitation</h5>
+        <div class="btn-group btn-group-sm" role="group" aria-label="Bulk format">
+          <button
+            type="button"
+            class="btn"
+            id="format-csv"
+            [ngClass]="bulkFormat() === 'csv' ? 'btn-primary' : 'btn-outline-secondary'"
+            (click)="setBulkFormat('csv')"
+          >
+            <i class="ti ti-file-text me-1"></i>
+            CSV
+          </button>
+          <button
+            type="button"
+            class="btn"
+            id="format-json"
+            [ngClass]="bulkFormat() === 'json' ? 'btn-primary' : 'btn-outline-secondary'"
+            (click)="setBulkFormat('json')"
+          >
+            <i class="ti ti-code me-1"></i>
+            JSON
+          </button>
+        </div>
+      </div>
+      <div class="card-body">
+        <!-- The school every invitation of the batch goes into -->
+        @if (canPickSchool()) {
+          <div class="mb-3">
+            <label class="form-label" for="bulk-school">School <span class="text-danger">*</span></label>
+            <select
+              id="bulk-school"
+              class="form-select"
+              [formControl]="form.controls.schoolId"
+              (change)="onSchoolChange($any($event.target).value)"
+            >
+              @for (school of schools(); track school.id) {
+                <option [value]="school.id">{{ school.name }}</option>
+              }
+            </select>
+            <div class="form-text">Every row of the batch is invited into this school; its domains decide which emails are accepted.</div>
+          </div>
+        } @else {
+          <div class="mb-3">
+            <span class="form-label d-block">School</span>
+            <span class="badge bg-light-primary border border-primary">{{ fixedSchoolName() || 'Your school' }}</span>
+            <div class="form-text">Every row of the batch is invited into your own school.</div>
+          </div>
+        }
+
+        <!-- File, then paste -->
+        <div class="mb-3">
+          <label class="form-label" [for]="bulkFormat() === 'csv' ? 'bulk-csv' : 'bulk-json'">
+            {{ bulkFormat() === 'csv' ? 'CSV content' : 'JSON content' }}
+          </label>
+          <div class="d-flex align-items-center gap-2 mb-2 flex-wrap">
+            <input
+              type="file"
+              class="form-control form-control-sm"
+              [accept]="bulkFormat() === 'csv' ? '.csv,text/csv' : '.json,application/json'"
+              aria-label="Upload a file"
+              (change)="onBulkFileChange($event)"
+            />
+            <span class="text-muted text-sm">or paste below</span>
+          </div>
+          <textarea
+            [id]="bulkFormat() === 'csv' ? 'bulk-csv' : 'bulk-json'"
+            class="form-control font-monospace bulk-text"
+            rows="8"
+            [placeholder]="
+              bulkFormat() === 'csv'
+                ? 'email,fullName,role,groupId\njane@school.edu,Jane Doe,STUDENT,\nsara@school.edu,Sara Benali,STAFF,3f1c2b7e-8a41-4d55-9b60-2c1d0e6f7a12'
+                : jsonSample
+            "
+            [value]="bulkText()"
+            (input)="onBulkTextChange($any($event.target).value)"
+          ></textarea>
+        </div>
+
+        @if (bulkParseError()) {
+          <div class="alert alert-danger py-2" role="alert">
+            <i class="ti ti-alert-circle me-1"></i>
+            {{ bulkParseError() }}
+          </div>
+        }
+
+        <div class="d-flex align-items-center gap-2 flex-wrap mb-3">
+          <button type="button" class="btn btn-sm btn-outline-primary" (click)="parseBulk()">
+            <i class="ti ti-list-check me-1"></i>
+            Read the rows
+          </button>
+          @if (bulkRows().length > 0) {
+            <span class="text-sm">
+              {{ bulkReadyCount() }} ready
+              @if (bulkProblemCount() > 0) {
+                · <span class="text-danger">{{ bulkProblemCount() }} with a problem</span>
+              }
+            </span>
+            <button type="button" class="btn btn-sm btn-outline-secondary" [disabled]="isBulkRunning()" (click)="resetBulk()">
+              Clear
+            </button>
+            <button
+              type="button"
+              class="btn btn-sm btn-primary ms-auto"
+              id="run-bulk"
+              [disabled]="isBulkRunning() || bulkReadyCount() === 0"
+              (click)="runBulk()"
+            >
+              @if (isBulkRunning()) {
+                <span class="spinner-border spinner-border-sm me-1" role="status"></span>
+                Sending {{ bulkProgress() }} / {{ bulkRows().length }}...
+              } @else {
+                <i class="ti ti-send me-1"></i>
+                Invite {{ bulkReadyCount() }} {{ bulkReadyCount() === 1 ? 'person' : 'people' }}
+              }
+            </button>
+          }
+        </div>
+
+        @if (bulkRows().length > 0) {
+          <div class="table-responsive">
+            <table class="table table-sm table-hover mb-0 bulk-preview">
+              <thead>
+                <tr>
+                  <th style="width: 44px;">#</th>
+                  <th>EMAIL</th>
+                  <th>FULL NAME</th>
+                  <th style="width: 130px;">ROLE</th>
+                  <th>GROUP</th>
+                  <th>OUTCOME</th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (row of bulkRows(); track row.line) {
+                  <tr [class.row-problem]="row.problem !== null">
+                    <td class="text-muted">{{ row.line }}</td>
+                    <td class="text-truncate" [title]="row.email">{{ row.email || '—' }}</td>
+                    <td class="text-truncate" [title]="row.fullName">{{ row.fullName || '—' }}</td>
+                    <td>{{ row.role || 'STUDENT' }}</td>
+                    <td class="text-truncate">{{ groupLabel(row.groupId) || '—' }}</td>
+                    <td class="text-sm">
+                      @if (row.status === 'created') {
+                        <span class="text-success"><i class="ti ti-check me-1"></i>{{ row.message }}</span>
+                      } @else if (row.status === 'failed') {
+                        <span class="text-danger"><i class="ti ti-x me-1"></i>{{ row.message }}</span>
+                      } @else if (row.status === 'skipped') {
+                        <span class="text-muted"><i class="ti ti-minus me-1"></i>{{ row.message }}</span>
+                      } @else if (row.problem) {
+                        <span class="text-danger"><i class="ti ti-alert-triangle me-1"></i>{{ row.problem }}</span>
+                      } @else {
+                        <span class="text-muted">Ready</span>
+                      }
+                    </td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        }
+      </div>
+    </div>
+  </div>
+
+  <div class="col-12 col-xl-4">
+    <div class="card">
+      <div class="card-header">
+        <h5 class="mb-0">{{ bulkFormat() === 'csv' ? 'CSV columns' : 'JSON schema' }}</h5>
+      </div>
+      <div class="card-body">
+        @if (bulkFormat() === 'csv') {
+          <p class="text-muted text-sm">
+            The first line is the header and must name at least <code>email</code> and <code>fullName</code>.
+            Quoted fields are allowed (a quote inside is written <code>""</code>).
+          </p>
+          <table class="table table-sm column-spec mb-0">
+            <thead>
+              <tr>
+                <th>Column</th>
+                <th style="width: 70px;">Required</th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (column of csvColumns; track column.name) {
+                <tr>
+                  <td>
+                    <code>{{ column.name }}</code>
+                    <span class="d-block text-muted text-sm">{{ column.description }}</span>
+                  </td>
+                  <td>
+                    @if (column.required) {
+                      <span class="badge bg-light-danger border border-danger text-danger">Yes</span>
+                    } @else {
+                      <span class="badge bg-light-secondary border border-secondary">No</span>
+                    }
+                  </td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        } @else {
+          <p class="text-muted text-sm mb-2">
+            An array of objects, or <code>{{ '{' }} "users": [ ... ] {{ '}' }}</code>. The placeholder in the
+            box shows the same shape.
+          </p>
+          <pre class="json-schema">{{ jsonSample }}</pre>
+          <ul class="invite-steps mb-0">
+            <li><code>email</code> (required) and <code>fullName</code> (required, alias <code>name</code>).</li>
+            <li><code>role</code> (optional) — a role of the school, STUDENT by default.</li>
+            <li><code>groupId</code> (optional) — a group id of the school.</li>
+          </ul>
+        }
+        <p class="text-muted text-sm mb-0 mt-3">
+          The API still checks every row: an email outside the school's allowed domains is refused for that
+          row only, and the message appears next to it.
+        </p>
+      </div>
+    </div>
+  </div>
+</div>
 } @else {
 <div class="row">
   <div class="col-12 col-xl-8">

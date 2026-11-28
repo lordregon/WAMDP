@@ -256,4 +256,178 @@ describe('UserInviteComponent (#58)', () => {
       expect(mockAssignments.getGroups).toHaveBeenCalledWith('school-b');
     });
   });
+
+  describe('bulk invitation (#58)', () => {
+    beforeEach(async () => setup(asSchoolAdmin));
+
+    describe('CSV', () => {
+      it('reads the header row, quoted fields and optional columns', () => {
+        component.setMode('bulk');
+        component.onBulkTextChange(
+          'email,fullName,role,groupId\n' +
+            'Jane@Demo-A.edu,"Doe, Jane",STUDENT,\n' +
+            'sara@demo-a.edu,Sara Benali,,group-1\n'
+        );
+        component.parseBulk();
+
+        const rows = component.bulkRows();
+        expect(rows).toHaveLength(2);
+        expect(rows[0]).toMatchObject({
+          line: 2,
+          email: 'jane@demo-a.edu',
+          fullName: 'Doe, Jane',
+          role: 'STUDENT',
+          groupId: ''
+        });
+        expect(rows[1]).toMatchObject({ line: 3, email: 'sara@demo-a.edu', role: '', groupId: 'group-1' });
+        expect(component.bulkReadyCount()).toBe(2);
+        expect(component.bulkProblemCount()).toBe(0);
+      });
+
+      it('accepts "name" as the column of the full name', () => {
+        component.onBulkTextChange('email,name\njane@demo-a.edu,Jane Doe\n');
+        component.parseBulk();
+
+        expect(component.bulkRows()[0].fullName).toBe('Jane Doe');
+        expect(component.bulkRows()[0].problem).toBeNull();
+      });
+
+      it('refuses a header without email or fullName, and says what is missing', () => {
+        component.onBulkTextChange('email,role\njane@demo-a.edu,STUDENT\n');
+        component.parseBulk();
+
+        expect(component.bulkRows()).toHaveLength(0);
+        expect(component.bulkParseError()).toContain('"email" and "fullName"');
+      });
+
+      it('flags each bad row on its own and keeps the good ones', () => {
+        component.onBulkTextChange(
+          'email,fullName,role,groupId\n' +
+            'jane@demo-a.edu,Jane Doe,STUDENT,\n' +
+            'not-an-email,Bad Row,,\n' +
+            'sara@demo-a.edu,,,\n' +
+            'nora@demo-a.edu,Nora,PRINCIPAL,\n' +
+            'yasmine@demo-a.edu,Yasmine,,unknown-group\n'
+        );
+        component.parseBulk();
+
+        const rows = component.bulkRows();
+        expect(component.bulkReadyCount()).toBe(1);
+        expect(component.bulkProblemCount()).toBe(4);
+        expect(rows[1].problem).toContain('not a valid email');
+        expect(rows[2].problem).toContain('full name is missing');
+        expect(rows[3].problem).toContain('not a role you can assign');
+        expect(rows[4].problem).toContain('No group of this school');
+      });
+    });
+
+    describe('JSON', () => {
+      beforeEach(() => component.setBulkFormat('json'));
+
+      it('reads an array of objects, with the object schema of the placeholder', () => {
+        component.onBulkTextChange(
+          JSON.stringify([
+            { email: 'Jane@Demo-A.edu', fullName: 'Jane Doe', role: 'STUDENT' },
+            { email: 'sara@demo-a.edu', name: 'Sara Benali', groupId: 'group-1' }
+          ])
+        );
+        component.parseBulk();
+
+        expect(component.bulkRows()).toHaveLength(2);
+        expect(component.bulkRows()[0].email).toBe('jane@demo-a.edu');
+        expect(component.bulkRows()[1].fullName).toBe('Sara Benali');
+        expect(component.bulkReadyCount()).toBe(2);
+      });
+
+      it('also accepts { "users": [...] }', () => {
+        component.onBulkTextChange(JSON.stringify({ users: [{ email: 'nora@demo-a.edu', fullName: 'Nora' }] }));
+        component.parseBulk();
+
+        expect(component.bulkRows()).toHaveLength(1);
+        expect(component.bulkRows()[0].problem).toBeNull();
+      });
+
+      it('refuses invalid JSON and a shape it cannot read', () => {
+        component.onBulkTextChange('[{ email: nope }]');
+        component.parseBulk();
+        expect(component.bulkParseError()).toContain('not valid JSON');
+
+        component.onBulkTextChange(JSON.stringify({ people: [] }));
+        component.parseBulk();
+        expect(component.bulkParseError()).toContain('array of objects');
+      });
+    });
+
+    it('sends the ready rows one by one, keeps the outcome per row, and skips the bad ones', async () => {
+      component.onBulkTextChange(
+        'email,fullName\njane@demo-a.edu,Jane Doe\nbad-email,Bad\nsara@demo-a.edu,Sara Benali\n'
+      );
+      component.parseBulk();
+
+      mockUsers.inviteUser.mockClear();
+      await component.runBulk();
+
+      // The bad row is skipped, the two valid ones are sent, in order.
+      expect(mockUsers.inviteUser).toHaveBeenCalledTimes(2);
+      expect(mockUsers.inviteUser).toHaveBeenNthCalledWith(
+        1,
+        expect.objectContaining({ email: 'jane@demo-a.edu', fullName: 'Jane Doe', schoolId: 'school-a' })
+      );
+      const rows = component.bulkRows();
+      expect(rows[0].status).toBe('created');
+      expect(rows[1].status).toBe('skipped');
+      expect(rows[2].status).toBe('created');
+      expect(component.isBulkRunning()).toBe(false);
+      expect(component.bulkProgress()).toBe(3);
+    });
+
+    it('keeps going when the API refuses one row, and records the reason on it', async () => {
+      component.onBulkTextChange('email,fullName\noutside@gmail.com,Outside\njane@demo-a.edu,Jane Doe\n');
+      component.parseBulk();
+
+      mockUsers.inviteUser
+        .mockReturnValueOnce(throwError(() => ({ status: 400 })))
+        .mockReturnValueOnce(
+          of({
+            id: 'user-9',
+            email: 'jane@demo-a.edu',
+            fullName: 'Jane Doe',
+            authProvider: 'google',
+            status: 'INVITED',
+            createdAt: '2026-11-28T10:00:00.000Z',
+            updatedAt: '2026-11-28T10:00:00.000Z'
+          })
+        );
+      mockUsers.extractErrorMessage.mockReturnValueOnce("Email domain '@gmail.com' is not allowed for this school");
+
+      await component.runBulk();
+
+      const rows = component.bulkRows();
+      expect(rows[0].status).toBe('failed');
+      expect(rows[0].message).toBe("Email domain '@gmail.com' is not allowed for this school");
+      expect(rows[1].status).toBe('created');
+    });
+
+    it('does nothing when no row is ready', async () => {
+      component.onBulkTextChange('email,fullName\nbad-email,Bad\n');
+      component.parseBulk();
+      mockUsers.inviteUser.mockClear();
+
+      await component.runBulk();
+
+      expect(mockUsers.inviteUser).not.toHaveBeenCalled();
+    });
+
+    it('clears the box and the results', () => {
+      component.onBulkTextChange('email,fullName\njane@demo-a.edu,Jane Doe\n');
+      component.parseBulk();
+      expect(component.bulkRows().length).toBe(1);
+
+      component.resetBulk();
+
+      expect(component.bulkText()).toBe('');
+      expect(component.bulkRows()).toEqual([]);
+      expect(component.bulkProgress()).toBe(0);
+    });
+  });
 });

@@ -165,7 +165,7 @@ export class GroupListComponent implements OnInit {
   }
 
   typeIcon(type: string): string {
-    return this.typeOptions.find((option) => option.key === type)?.icon ?? 'ti ti-users-group';
+    return this.typeOptions.find((option) => option.key === type)?.icon ?? 'ti ti-sitemap';
   }
 
   openDeleteModal(group: GroupEntity, event: Event): void {

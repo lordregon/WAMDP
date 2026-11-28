@@ -3,16 +3,29 @@ import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
 import { GoeyToastService } from 'goey-toast-angular';
+import { firstValueFrom } from 'rxjs';
 import { AssignmentService } from '../../assignments/services/assignment.service';
 import { GroupOption } from '../../assignments/models/assignment.model';
 import { PortalSessionService } from '../../services/portal-session.service';
 import { AssignableRoleOption, SchoolSummaryOption, UserEntity } from '../models/user.model';
 import { UserManagementService } from '../services/user-management.service';
 
-/**
- * What the invitation email will say, shown on the confirmation screen until the mail transport exists.
- * `setupLink` is only there for an invited administrator, who cannot use Google sign-in.
- */
+/** One line of a bulk invitation, as parsed from the CSV or the JSON (single mode does not use it). */
+export interface BulkInviteRow {
+  /** Line number in the CSV, or index + 1 in the JSON, so the error can point at it. */
+  line: number;
+  email: string;
+  fullName: string;
+  role: string;
+  groupId: string;
+  /** Anything wrong with the row before it is sent; null when it is ready. */
+  problem: string | null;
+  status: 'pending' | 'created' | 'failed' | 'skipped';
+  /** What the API answered for this row (created email, or the refusal). */
+  message: string | null;
+}
+
+/** What the invitation email will say, shown on the confirmation screen until the mail transport exists. */
 export interface InvitationSummary {
   fullName: string;
   email: string;
@@ -23,6 +36,23 @@ export interface InvitationSummary {
   expiresAt: string | null;
 }
 
+/** The columns of the CSV, with what each one holds: the page shows this next to the upload area. */
+export const BULK_CSV_COLUMNS = [
+  { name: 'email', required: true, description: 'The address to invite; its domain must be allowed by the school.' },
+  { name: 'fullName', required: true, description: 'The name shown in the user list (alias: name).' },
+  { name: 'role', required: false, description: 'A role of the school, STUDENT by default.' },
+  { name: 'groupId', required: false, description: 'A group id of the school; leave empty for no group.' }
+] as const;
+
+/** The JSON shape, shown in the placeholder of the JSON box. */
+export const BULK_JSON_SAMPLE = `[
+  { "email": "jane@school.edu", "fullName": "Jane Doe", "role": "STUDENT" },
+  { "email": "sara@school.edu", "fullName": "Sara Benali", "role": "STAFF",
+    "groupId": "3f1c2b7e-8a41-4d55-9b60-2c1d0e6f7a12" }
+]`;
+
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
 /**
  * Invite a user (#58, Section 4.5): how a new person joins the application.
  *
@@ -31,6 +61,10 @@ export interface InvitationSummary {
  * (platform-scoped roles are not offered to a school admin) and the optional group from the groups of the
  * chosen school. The API is the authority on the email domain: an address outside the school's allowed
  * domains comes back as a 400 naming the domain, and that message is shown next to the field.
+ *
+ * The same page invites in bulk: a CSV with a documented header row, or a JSON array of the same objects
+ * (the placeholder shows the schema). Each row is validated locally first, then sent one by one, so a bad
+ * row never blocks the others; the table keeps the outcome per row.
  *
  * Delivery is by email by design; the mail transport is still to come, so the page ends on the invitation
  * confirmation instead of sending anything — everything the email will contain is shown there, and an
@@ -64,6 +98,24 @@ export class UserInviteComponent implements OnInit {
   readonly assignableRoles = signal<AssignableRoleOption[]>([]);
   readonly groups = signal<GroupOption[]>([]);
   readonly isGroupsLoading = signal<boolean>(false);
+
+  // Bulk invitation (#58): the same school and role list as the single form, one row per person.
+  readonly csvColumns = BULK_CSV_COLUMNS;
+  readonly jsonSample = BULK_JSON_SAMPLE;
+  readonly mode = signal<'single' | 'bulk'>('single');
+  readonly bulkFormat = signal<'csv' | 'json'>('csv');
+  readonly bulkText = signal<string>('');
+  readonly bulkRows = signal<BulkInviteRow[]>([]);
+  readonly bulkParseError = signal<string>('');
+  readonly isBulkRunning = signal<boolean>(false);
+  readonly bulkProgress = signal<number>(0);
+
+  /** Rows that would be sent (no problem) and rows that cannot, shown above the preview. */
+  readonly bulkReadyCount = computed<number>(() => this.bulkRows().filter((row) => row.problem === null).length);
+  readonly bulkProblemCount = computed<number>(() => this.bulkRows().filter((row) => row.problem !== null).length);
+  readonly bulkDoneCount = computed<number>(
+    () => this.bulkRows().filter((row) => row.status === 'created' || row.status === 'failed').length
+  );
 
   readonly form = this.fb.nonNullable.group({
     fullName: ['', [Validators.required, Validators.maxLength(100)]],
@@ -127,6 +179,7 @@ export class UserInviteComponent implements OnInit {
           this.form.controls.role.setValue(usable[0]?.name ?? 'STUDENT');
         }
         this.isLoading.set(false);
+        this.revalidateBulkRows();
       },
       error: () => {
         this.assignableRoles.set([]);
@@ -139,12 +192,23 @@ export class UserInviteComponent implements OnInit {
       next: (groups) => {
         this.groups.set(groups);
         this.isGroupsLoading.set(false);
+        this.revalidateBulkRows();
       },
       error: () => {
         this.groups.set([]);
         this.isGroupsLoading.set(false);
       }
     });
+  }
+
+  /** After the roles or groups of the school change, the parsed rows are checked again against them. */
+  private revalidateBulkRows(): void {
+    if (this.bulkRows().length === 0) return;
+    this.bulkRows.set(
+      this.bulkRows().map((row) =>
+        row.status === 'created' ? row : { ...row, problem: this.validateBulkRow(row), status: 'pending', message: null }
+      )
+    );
   }
 
   fieldError(controlName: 'fullName' | 'email'): string {
@@ -283,5 +347,261 @@ export class UserInviteComponent implements OnInit {
 
   goToUsers(): void {
     void this.router.navigate(['/admin/users']);
+  }
+
+  // --- Bulk invitation (#58) ---------------------------------------------
+
+  setMode(mode: 'single' | 'bulk'): void {
+    this.mode.set(mode);
+    this.bulkParseError.set('');
+  }
+
+  setBulkFormat(format: 'csv' | 'json'): void {
+    this.bulkFormat.set(format);
+    this.bulkRows.set([]);
+    this.bulkParseError.set('');
+  }
+
+  onBulkTextChange(text: string): void {
+    this.bulkText.set(text);
+    this.bulkRows.set([]);
+    this.bulkParseError.set('');
+  }
+
+  /** Reads the file that was picked and puts its text in the box, as if it had been pasted. */
+  async onBulkFileChange(event: Event): Promise<void> {
+    const input = event.target as HTMLInputElement;
+    const file = input.files?.[0];
+    if (!file) return;
+    try {
+      const text = await file.text();
+      this.onBulkTextChange(text);
+      this.parseBulk();
+    } catch {
+      this.bulkParseError.set('The file could not be read. Paste its content instead.');
+    } finally {
+      // Let the same file be picked again after an edit.
+      input.value = '';
+    }
+  }
+
+  /** Parses the box according to the format, validates every row, and fills the preview. */
+  parseBulk(): void {
+    this.bulkParseError.set('');
+    const text = this.bulkText().trim();
+    if (!text) {
+      this.bulkRows.set([]);
+      this.bulkParseError.set('Paste the rows or pick a file first.');
+      return;
+    }
+
+    let rows: BulkInviteRow[];
+    try {
+      rows = this.bulkFormat() === 'csv' ? this.parseCsv(text) : this.parseJson(text);
+    } catch (error) {
+      this.bulkRows.set([]);
+      this.bulkParseError.set(error instanceof Error ? error.message : 'The content could not be read.');
+      return;
+    }
+
+    if (rows.length === 0) {
+      this.bulkRows.set([]);
+      this.bulkParseError.set('No row was found in that content.');
+      return;
+    }
+
+    this.bulkRows.set(rows.map((row) => ({ ...row, problem: this.validateBulkRow(row) })));
+    this.bulkProgress.set(0);
+  }
+
+  /** Sends the rows one by one, so one refusal does not stop the others; the table keeps the outcome. */
+  async runBulk(): Promise<void> {
+    const rows = this.bulkRows();
+    if (rows.length === 0 || this.isBulkRunning() || this.bulkReadyCount() === 0) return;
+
+    const schoolId = this.form.controls.schoolId.value;
+    if (!schoolId) {
+      this.bulkParseError.set('Choose the school first: every invitation of the batch goes into it.');
+      return;
+    }
+
+    this.isBulkRunning.set(true);
+    this.bulkProgress.set(0);
+    let created = 0;
+
+    for (let index = 0; index < rows.length; index++) {
+      const row = rows[index];
+      if (row.problem !== null) {
+        rows[index] = { ...row, status: 'skipped', message: row.problem };
+        this.bulkRows.set([...rows]);
+        continue;
+      }
+
+      try {
+        const user = await firstValueFrom(
+          this.userService.inviteUser({
+            email: row.email,
+            fullName: row.fullName,
+            schoolId,
+            role: row.role || undefined,
+            ...(row.groupId ? { groupId: row.groupId } : {})
+          })
+        );
+        created += 1;
+        rows[index] = { ...row, status: 'created', message: `Invited ${user.email}` };
+      } catch (error) {
+        rows[index] = {
+          ...row,
+          status: 'failed',
+          message: this.userService.extractErrorMessage(error, 'The invitation was refused.')
+        };
+      }
+      this.bulkRows.set([...rows]);
+      this.bulkProgress.set(index + 1);
+    }
+
+    this.isBulkRunning.set(false);
+    const failed = rows.filter((row) => row.status === 'failed').length;
+    this.toast.success('Bulk invitation finished', {
+      description: `${created} invited, ${failed} refused. Each row keeps its own message below.`
+    });
+  }
+
+  /** Clears the bulk box and its results, to start another batch. */
+  resetBulk(): void {
+    this.bulkText.set('');
+    this.bulkRows.set([]);
+    this.bulkParseError.set('');
+    this.bulkProgress.set(0);
+  }
+
+  /**
+   * A small CSV reader: comma-separated, quoted fields allowed (with `""` for a quote inside), a header row
+   * naming the columns. `email` and `fullName` are required; `role` and `groupId` are optional.
+   */
+  private parseCsv(text: string): BulkInviteRow[] {
+    const table = this.readCsvTable(text);
+    if (table.length === 0) return [];
+
+    const header = table[0].map((cell) => cell.trim().toLowerCase());
+    const column = (names: string[]): number => header.findIndex((cell) => names.includes(cell));
+    const emailAt = column(['email', 'e-mail']);
+    const nameAt = column(['fullname', 'full name', 'name']);
+    const roleAt = column(['role']);
+    const groupAt = column(['groupid', 'group id', 'group']);
+
+    if (emailAt < 0 || nameAt < 0) {
+      throw new Error('The header row must contain at least "email" and "fullName" columns.');
+    }
+
+    return table.slice(1).map((cells, index) => ({
+      line: index + 2,
+      email: (cells[emailAt] ?? '').trim().toLowerCase(),
+      fullName: (cells[nameAt] ?? '').trim(),
+      role: (roleAt >= 0 ? (cells[roleAt] ?? '').trim().toUpperCase() : ''),
+      groupId: (groupAt >= 0 ? (cells[groupAt] ?? '').trim() : ''),
+      problem: null,
+      status: 'pending' as const,
+      message: null
+    }));
+  }
+
+  /** Splits CSV text into rows of cells, honouring quoted fields and CRLF. */
+  private readCsvTable(text: string): string[][] {
+    const rows: string[][] = [];
+    let row: string[] = [];
+    let cell = '';
+    let quoted = false;
+
+    for (let index = 0; index < text.length; index++) {
+      const char = text[index];
+
+      if (quoted) {
+        if (char === '"' && text[index + 1] === '"') {
+          cell += '"';
+          index++;
+        } else if (char === '"') {
+          quoted = false;
+        } else {
+          cell += char;
+        }
+        continue;
+      }
+
+      if (char === '"') {
+        quoted = true;
+      } else if (char === ',') {
+        row.push(cell);
+        cell = '';
+      } else if (char === '\n') {
+        row.push(cell);
+        rows.push(row);
+        row = [];
+        cell = '';
+      } else if (char !== '\r') {
+        cell += char;
+      }
+    }
+
+    if (cell !== '' || row.length > 0) {
+      row.push(cell);
+      rows.push(row);
+    }
+
+    // A trailing empty line is not a row.
+    return rows.filter((cells) => cells.some((value) => value.trim() !== ''));
+  }
+
+  /** Accepts an array of objects, or `{ "users": [...] }`, with the same fields as the CSV. */
+  private parseJson(text: string): BulkInviteRow[] {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(text);
+    } catch {
+      throw new Error('That is not valid JSON. The box accepts an array of objects, or { "users": [...] }.');
+    }
+
+    const list = Array.isArray(parsed)
+      ? parsed
+      : parsed && typeof parsed === 'object' && Array.isArray((parsed as { users?: unknown }).users)
+        ? ((parsed as { users: unknown[] }).users)
+        : null;
+
+    if (!list) {
+      throw new Error('The JSON must be an array of objects, or an object with a "users" array.');
+    }
+
+    return list.map((entry, index) => {
+      const item = (entry ?? {}) as Record<string, unknown>;
+      return {
+        line: index + 1,
+        email: String(item['email'] ?? '').trim().toLowerCase(),
+        fullName: String(item['fullName'] ?? item['name'] ?? '').trim(),
+        role: String(item['role'] ?? '').trim().toUpperCase(),
+        groupId: String(item['groupId'] ?? '').trim(),
+        problem: null,
+        status: 'pending' as const,
+        message: null
+      };
+    });
+  }
+
+  /** Everything that can be checked before the round trip: email shape, name, role and group of the school. */
+  private validateBulkRow(row: BulkInviteRow): string | null {
+    if (!row.email) return 'The email is missing.';
+    if (!EMAIL_PATTERN.test(row.email)) return `"${row.email}" is not a valid email address.`;
+    if (!row.fullName) return 'The full name is missing.';
+
+    if (row.role) {
+      const known = this.assignableRoles().some((option) => option.name.toUpperCase() === row.role);
+      if (!known) return `"${row.role}" is not a role you can assign.`;
+    }
+
+    if (row.groupId) {
+      const group = this.groups().find((option) => option.id === row.groupId);
+      if (!group) return `No group of this school has the id "${row.groupId}".`;
+    }
+
+    return null;
   }
 }

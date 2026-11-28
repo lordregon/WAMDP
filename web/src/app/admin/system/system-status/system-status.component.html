@@ -17,7 +17,7 @@
       (click)="toggleAutoRefresh()"
       [title]="autoRefresh() ? 'Auto refresh every 30 s is on' : 'Auto refresh is off'"
     >
-      <i class="ti ti-refresh-dot me-1"></i>
+      <i class="ti ti-refresh me-1"></i>
       Auto refresh: {{ autoRefresh() ? 'on' : 'off' }}
     </button>
     <button type="button" class="btn btn-sm btn-outline-secondary" [disabled]="isRefreshing() || isLoading()" (click)="refresh()">
