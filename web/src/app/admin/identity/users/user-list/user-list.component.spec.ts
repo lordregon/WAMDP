@@ -122,6 +122,49 @@ describe('UserListComponent', () => {
     expect(component.currentPage()).toBe(1);
   });
 
+  it('combines the school, role, status and search filters, and resets them all at once (#57)', () => {
+    // The school filter only exists for a platform admin; a school admin is pinned to their school.
+    session.setUser({
+      id: 'pa-1',
+      email: 'admin@wamdp.platform',
+      fullName: 'Platform Admin',
+      status: 'ACTIVE',
+      role: 'PLATFORM_ADMIN',
+      permissions: ['users:read', 'users:update', 'users:suspend', 'users:assign_role'],
+      schoolIds: [],
+      isPlatformAdmin: true,
+      assignments: []
+    });
+    fixture.detectChanges();
+    mockUserService.getUsers.mockClear();
+
+    component.onSchoolFilterChange('school-a');
+    component.onRoleFilterChange('STAFF');
+    component.setStatusFilter('ACTIVE');
+    component.searchTerm.set('sara');
+
+    expect(component.hasActiveFilters()).toBe(true);
+    // Every filter reaches the API together, on the first page.
+    component.onRoleFilterChange('STAFF');
+    expect(mockUserService.getUsers).toHaveBeenCalledWith(
+      expect.objectContaining({ schoolId: 'school-a', role: 'STAFF', status: 'ACTIVE', page: 1 })
+    );
+
+    component.resetFilters();
+
+    expect(component.hasActiveFilters()).toBe(false);
+    expect(component.selectedSchoolId()).toBe('');
+    expect(component.selectedRole()).toBe('ALL');
+    expect(component.selectedStatus()).toBe('ALL');
+    expect(component.searchTerm()).toBe('');
+    expect(component.currentPage()).toBe(1);
+    // `resetFilters()` also refreshes the KPI counters (limit 1), so take the list call itself.
+    const listCall = mockUserService.getUsers.mock.calls.filter((call: any[]) => call[0]?.limit === 10).at(-1)[0];
+    expect(listCall).toMatchObject({ page: 1, status: 'ALL' });
+    expect(listCall.schoolId).toBeUndefined();
+    expect(listCall.role).toBeUndefined();
+  });
+
   it('should paginate correctly within boundary limits', () => {
     component.goToPage(2);
     // totalPages is 1 in mock, so page should not exceed totalPages

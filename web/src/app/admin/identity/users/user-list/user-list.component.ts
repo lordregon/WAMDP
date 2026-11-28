@@ -221,6 +221,29 @@ export class UserListComponent implements OnInit {
     this.loadUsers();
   }
 
+  /** True when at least one filter differs from its default, so the reset control is worth showing. */
+  readonly hasActiveFilters = computed<boolean>(
+    () =>
+      this.searchTerm().trim() !== '' ||
+      this.selectedStatus() !== 'ALL' ||
+      this.selectedRole() !== 'ALL' ||
+      this.selectedSchoolId().trim() !== ''
+  );
+
+  /**
+   * Puts every filter back to its default and reloads (#57: "filters can be combined and reset").
+   * Sorting is left alone: it is not a filter, and resetting it would hide the column the user picked.
+   */
+  resetFilters(): void {
+    this.searchTerm.set('');
+    this.selectedStatus.set('ALL');
+    this.selectedRole.set('ALL');
+    this.selectedSchoolId.set('');
+    this.currentPage.set(1);
+    this.loadUsers();
+    this.loadCounters();
+  }
+
   toggleSort(column: 'createdAt' | 'email' | 'fullName' | 'status'): void {
     if (this.sortBy() === column) {
       this.sortOrder.set(this.sortOrder() === 'asc' ? 'desc' : 'asc');

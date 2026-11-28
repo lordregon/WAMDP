@@ -182,6 +182,18 @@
             Invited
           </button>
         </div>
+        @if (hasActiveFilters()) {
+          <button
+            type="button"
+            class="btn btn-sm btn-outline-secondary"
+            id="reset-filters"
+            title="Clear the search and every filter"
+            (click)="resetFilters()"
+          >
+            <i class="ti ti-filter-off me-1"></i>
+            Reset filters
+          </button>
+        }
       </div>
     </div>
 
