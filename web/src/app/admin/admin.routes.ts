@@ -196,6 +196,20 @@ export const adminRoutes: Routes = [
           )
       },
       {
+        path: 'system',
+        // #54: `system:manage` is platform-scoped, so no school-scoped role can open this page.
+        canActivate: [portalPermissionGuard(PERMISSION_MENU_MAP['system'])],
+        data: {
+          sectionId: 'system',
+          title: 'Servers & Database',
+          description: 'Live state of the API and the MySQL server, with platform statistics.'
+        },
+        loadComponent: () =>
+          import('./system/system-status/system-status.component').then(
+            (c) => c.SystemStatusComponent
+          )
+      },
+      {
         path: 'forbidden',
         loadComponent: () =>
           import('./identity/components/not-allowed/not-allowed.component').then(

@@ -79,7 +79,9 @@ export const PERMISSION_MENU_MAP: Readonly<Record<string, string>> = {
   documents: 'documents:manage',
   conversations: 'metrics:view',
   metrics: 'metrics:view',
-  audit: 'audit:read'
+  audit: 'audit:read',
+  // Servers & database (#54): `system:manage` is platform-scoped, so only a platform admin sees it.
+  system: 'system:manage'
 };
 
 export const NavigationItems: NavigationItem[] = [
@@ -216,6 +218,17 @@ export const NavigationItems: NavigationItem[] = [
         url: '/admin/audit',
         icon: 'ti ti-history',
         permission: PERMISSION_MENU_MAP['audit'],
+        state: 'live'
+      },
+      {
+        // #54: platform administrators only, under Security & Sessions.
+        id: 'system',
+        title: 'Servers & Database',
+        type: 'item',
+        classes: 'nav-item',
+        url: '/admin/system',
+        icon: 'ti ti-server-2',
+        permission: PERMISSION_MENU_MAP['system'],
         state: 'live'
       }
     ]

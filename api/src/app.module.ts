@@ -14,6 +14,7 @@ import { MobileSyncModule } from './mobile-sync/mobile-sync.module.js';
 import { OverviewModule } from './overview/overview.module.js';
 import { RagPerformanceModule } from './rag-performance/rag-performance.module.js';
 import { StorageModule } from './storage/storage.module.js';
+import { SystemModule } from './system/system.module.js';
 
 @Module({
   imports: [
@@ -32,6 +33,7 @@ import { StorageModule } from './storage/storage.module.js';
     MobileSyncModule,
     OverviewModule,
     AuditModule,
+    SystemModule,
   ],
   controllers: [AppController],
   providers: [AppService],
