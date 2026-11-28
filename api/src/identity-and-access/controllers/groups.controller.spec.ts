@@ -40,9 +40,10 @@ describe('GroupsController (#89)', () => {
   it('delegates createGroup to groupsService.createGroup', async () => {
     const dto = { schoolId: 'school-a', name: 'Class 10-A' };
     mockGroupsService.createGroup.mockResolvedValueOnce({ id: 'group-1', ...dto });
+    const req = { ip: '127.0.0.1', header: () => undefined, headers: {} } as never;
 
-    const result = await controller.createGroup(dto, mockActor);
-    expect(mockGroupsService.createGroup).toHaveBeenCalledWith(dto, mockActor);
+    const result = await controller.createGroup(dto, mockActor, req);
+    expect(mockGroupsService.createGroup).toHaveBeenCalledWith(dto, mockActor, expect.anything());
     expect(result.id).toBe('group-1');
   });
 

@@ -17,7 +17,7 @@ const actor = (scope: 'platform' | 'school', permissions = ['groups:create']) =>
 describe('GroupsService', () => {
   const prisma = {
     school: { findUnique: vi.fn() },
-    group: { create: vi.fn(), count: vi.fn(), findMany: vi.fn(), findFirst: vi.fn(), update: vi.fn(), updateMany: vi.fn() },
+    group: { create: vi.fn(), count: vi.fn(), findMany: vi.fn(), findFirst: vi.fn(), findUniqueOrThrow: vi.fn(), update: vi.fn(), updateMany: vi.fn() },
     groupMember: { deleteMany: vi.fn(), findMany: vi.fn(), createMany: vi.fn(), count: vi.fn() },
     user: { findMany: vi.fn() },
     documentAccess: { deleteMany: vi.fn() },
@@ -25,13 +25,16 @@ describe('GroupsService', () => {
     $transaction: vi.fn(),
     $queryRaw: vi.fn(),
   };
-  const service = new GroupsService(prisma as unknown as PrismaService);
+  const audit = { record: vi.fn().mockResolvedValue(undefined) };
+  const service = new GroupsService(prisma as unknown as PrismaService, audit as never);
   const dto = { schoolId: 'school-a', name: 'Class 4-A' };
 
   beforeEach(() => {
     vi.resetAllMocks();
     prisma.school.findUnique.mockResolvedValue({ status: 'active' });
     prisma.group.create.mockImplementation(({ data }) => Promise.resolve({ id: 'group-1', ...data }));
+    prisma.$transaction.mockImplementation((run: (tx: typeof prisma) => Promise<unknown>) => run(prisma));
+    prisma.$queryRaw.mockResolvedValue([{ id: 'group-1' }]);
   });
 
   it('creates a group in the admin school, of type class by default', async () => {
@@ -139,6 +142,8 @@ describe('GroupsService', () => {
 
     beforeEach(() => {
       prisma.group.findFirst.mockResolvedValue(existing());
+      // The edit re-reads the row inside its transaction (locked), so it can diff against what it saw.
+      prisma.group.findUniqueOrThrow.mockResolvedValue(existing());
       prisma.group.update.mockImplementation(({ data }) => Promise.resolve({ ...existing(), ...data }));
     });
 
