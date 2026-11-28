@@ -2,7 +2,9 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { INestApplication, ValidationPipe } from '@nestjs/common';
 import request from 'supertest';
 import { App } from 'supertest/types.js';
+import { vi } from 'vitest';
 import { AppModule } from '../src/app.module.js';
+import { AuditService } from '../src/audit/services/audit.service.js';
 import { TokenService } from '../src/auth/services/token.service.js';
 import { PrismaService } from '../src/database/prisma.service.js';
 
@@ -179,5 +181,64 @@ describe('Role audit (e2e)', () => {
     after.forEach((codes) => expect(codes).toHaveLength(1));
     expect(after.flat().sort()).toEqual(['rag:query', 'spaces:read']);
     expect(before[0]).toEqual(['documents:read']);
+  });
+
+  it('rejects trimmed-duplicate permissions on create (400), records 1 row on racing creates/deletes, and rolls back on audit failure', async () => {
+    // Trimmed duplicate permissions rejected with 400 and no role or audit row written.
+    check(
+      await post('/roles', { name: roleName('PAD_DUP'), scope: 'school', permissions: ['documents:read', ' documents:read '] }),
+      400,
+    );
+    expect(await prisma.role.findUnique({ where: { name: roleName('PAD_DUP') } })).toBeNull();
+
+    // Concurrent creates of the same name yield [201, 409] and exactly one role_created audit row.
+    const [c1, c2] = await Promise.all([
+      post('/roles', { name: roleName('RACE_CREATE'), scope: 'school', permissions: ['rag:query', 'documents:read'] }),
+      post('/roles', { name: roleName('RACE_CREATE'), scope: 'school', permissions: ['rag:query', 'documents:read'] }),
+    ]);
+    expect([c1.status, c2.status].sort((a, b) => a - b)).toEqual([201, 409]);
+    const winner = c1.status === 201 ? (c1.body as { id: string }) : (c2.body as { id: string });
+    const createdRows = await rowsFor('role_created', winner.id);
+    expect(createdRows).toHaveLength(1);
+    expect((createdRows[0].details as { permissionsAfter: string[] }).permissionsAfter).toEqual([
+      'documents:read',
+      'rag:query',
+    ]);
+
+    // Concurrent deletes yield [200, 404] and exactly one role_deleted audit row.
+    const [d1, d2] = await Promise.all([del(`/roles/${winner.id}`), del(`/roles/${winner.id}`)]);
+    expect([d1.status, d2.status].sort((a, b) => a - b)).toEqual([200, 404]);
+    expect(await countFor('role_deleted', winner.id)).toBe(1);
+
+    // Failed audit append inside tx rolls back POST /roles, PATCH /roles/:id, and DELETE /roles/:id.
+    const audit = app.get(AuditService);
+    const createFailSpy = vi.spyOn(audit, 'record').mockRejectedValueOnce(new Error('Simulated create audit failure'));
+    try {
+      check(
+        await post('/roles', { name: roleName('ROLLBACK_C'), scope: 'school', permissions: ['documents:read'] }),
+        500,
+      );
+      expect(await prisma.role.findUnique({ where: { name: roleName('ROLLBACK_C') } })).toBeNull();
+    } finally {
+      createFailSpy.mockRestore();
+    }
+
+    const rollbackRole = await createRole('ROLLBACK_UD', ['documents:read']);
+    const updateFailSpy = vi.spyOn(audit, 'record').mockRejectedValueOnce(new Error('Simulated update audit failure'));
+    try {
+      check(await patch(`/roles/${rollbackRole.id}`, { name: roleName('SHOULD_NOT_SAVE'), permissions: ['rag:query'] }), 500);
+      const reloaded = await prisma.role.findUniqueOrThrow({ where: { id: rollbackRole.id } });
+      expect(reloaded.name).toBe(roleName('ROLLBACK_UD'));
+    } finally {
+      updateFailSpy.mockRestore();
+    }
+
+    const deleteFailSpy = vi.spyOn(audit, 'record').mockRejectedValueOnce(new Error('Simulated delete audit failure'));
+    try {
+      check(await del(`/roles/${rollbackRole.id}`), 500);
+      expect(await prisma.role.findUnique({ where: { id: rollbackRole.id } })).not.toBeNull();
+    } finally {
+      deleteFailSpy.mockRestore();
+    }
   });
 });

@@ -939,6 +939,35 @@ to the target school, `details.schoolId` and `details.school`, and what changed:
   (`details.email`, `schoolId`, `role`, `previousRole`, `groupId`), already emitted by
   `POST /assignments` and `PATCH /identity/users/{id}/role`.
 
+### Users, groups and assignments (#51)
+
+Same shape as the school events: **one** `identity_access` row per action, written **inside** the
+transaction that performs it (a failed audit append rolls the change back), and the row names the actor
+plus the target (`entity` = `user` or `group`, with `userId`/`groupId` and `email`/`group` in `details`).
+
+- `user_invited` — `POST /identity/users` (and `POST /identity/users/invite`).
+- `user_updated` — `PATCH /users/{id}`: `details.changes` holds only the fields that moved, each as
+  `{ before, after }` (`fullName`, `email`, `status`). A payload that changes nothing writes nothing, and
+  the before-values are read **under a row lock**, so two concurrent edits cannot attribute each other's
+  field to themselves.
+- `user_suspended` / `user_reactivated` — the two `PATCH /users/{id}/suspend|reactivate` routes, also
+  reached through `PATCH /users/{id}` with `status`. The status is read and written under a lock, so two
+  concurrent suspensions record **one** row; a repeated call that changes nothing records nothing. The
+  session revocations a suspension causes stay their own `session_revoked` rows.
+- `group_created` / `group_updated` / `group_deleted` — `POST|PATCH|DELETE /groups/{id}`, with `schoolId`
+  and `type` on every row; the edit diffs `name`/`type` against the row read under the lock, and the delete
+  records `memberCount` (the memberships it removed).
+- `group_member_added` — one row **per request** of `POST /groups/{id}/members`, listing only the users
+  actually added (`userIds`, `addedCount`); adding users who are already members records nothing.
+- `group_member_removed` — `DELETE /groups/{id}/members/{userId}`.
+- `role_assigned` / `assignment_updated` / `assignment_removed` — the assignment half: created
+  (`POST /assignments`, `PATCH /identity/users/{id}/role`), updated (`PATCH /assignments/{id}`) and removed
+  (`DELETE /assignments/{id}`, soft delete), each with the `schoolId`, the role and the previous role.
+
+`audit_events.school_id` is stamped with the **target** school (the group's school, or the user's school
+when they have exactly one), not the actor's own: a platform admin acting on a school's group or user
+produces a row that school's admins can read, and a multi-school admin editing School B lands on School B.
+
 ### Roles and their permissions (#52)
 
 Every write to a role records **one** `identity_access` row, inside the transaction that performs it, with
@@ -979,6 +1008,14 @@ taken from or given to one user.
 | `identity_access` | `school_reactivated` | A school is reactivated (`PATCH /schools/{id}/reactivate`), same idempotence | the platform admin | `school` | `schoolId`, `school`, `changes.status: { before, after }` |
 | `identity_access` | `school_domain_added` | An email domain is allowed for a school (`POST /schools/{id}/domains`) | the admin | `school` | `schoolId`, `school`, `domain`, `changes.domains` (`before`/`after` sets) |
 | `identity_access` | `school_domain_removed` | An email domain is removed from a school (`DELETE /schools/{id}/domains/{domainId}`) | the admin | `school` | `schoolId`, `school`, `domain`, `changes.domains` (`before`/`after` sets) |
+| `identity_access` | `user_updated` | A user's profile or status is edited (PATCH /users/{id}); not recorded when nothing changes | the admin | `user` | `userId`, `email`, `schoolId`, `changes` (`fullName` / `email` / `status`, each `{ before, after }`) |
+| `identity_access` | `user_suspended` | A user is suspended (PATCH /users/{id}/suspend); a repeated suspension that changes nothing records nothing | the admin | `user` | `userId`, `email`, `schoolId`, `changes.status: { before, after }` |
+| `identity_access` | `user_reactivated` | A user is reactivated (PATCH /users/{id}/reactivate), back to ACTIVE or INVITED | the admin | `user` | `userId`, `email`, `schoolId`, `changes.status: { before, after }` |
+| `identity_access` | `group_created` | A group is created (POST /groups) | the admin | `group` | `groupId`, `group`, `schoolId`, `type` |
+| `identity_access` | `group_updated` | A group's name or type changes (PATCH /groups/{id}); not recorded when nothing changes | the admin | `group` | `groupId`, `group`, `schoolId`, `type`, `changes` (`name` / `type`) |
+| `identity_access` | `group_deleted` | A group is deleted (DELETE /groups/{id}, soft delete) | the admin | `group` | `groupId`, `group`, `schoolId`, `type`, `memberCount` |
+| `identity_access` | `group_member_added` | Members are added to a group (POST /groups/{id}/members); one row per request, nothing when every user was already a member | the admin | `group` | `groupId`, `group`, `schoolId`, `userIds` (actually added), `addedCount`, `memberCount` |
+| `identity_access` | `group_member_removed` | A member is removed from a group (DELETE /groups/{id}/members/{userId}) | the admin | `group` | `groupId`, `group`, `schoolId`, `userId`, `memberCount` |
 | `identity_access` | `assignment_updated` | The role and/or group of an assignment changes (`PATCH /assignments/{id}`); not recorded when nothing changes | the admin | `user` | `assignmentId`, `email`, `schoolId`, `role`, `previousRole`, `groupId`, `previousGroupId` |
 | `identity_access` | `assignment_removed` | An assignment is removed (`DELETE /assignments/{id}`, soft delete) | the admin | `user` | `assignmentId`, `email`, `schoolId`, `role`, `groupId` |
 | `documents` | `document_published` | A document is published to new targets (`POST /documents/{id}/access`); not recorded when every target was already there | the admin or content manager | `document` | `spaceId`, `schoolId`, `rules` (the `type` and `targetId` of each target added) |
