@@ -39,8 +39,8 @@ export const adminRoutes: Routes = [
           description: 'Manage institutions and their allowed email domains.'
         },
         loadComponent: () =>
-          import('./identity/components/portal-section/portal-section.component').then(
-            (c) => c.PortalSectionComponent
+          import('./identity/schools/school-list/school-list.component').then(
+            (c) => c.SchoolListComponent
           )
       },
       {
