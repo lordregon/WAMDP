@@ -172,4 +172,54 @@ describe('SchoolListComponent (#53)', () => {
     expect(component.schools().find((s) => s.id === 'school-2')?.status).toBe('active');
     expect(component.modalAction()).toBeNull();
   });
+
+  it('keeps overallTotal unaffected by search/status filters and resets filters in one call', () => {
+    expect(component.overallTotal()).toBe(9);
+    mockSchoolService.getSchools.mockClear();
+
+    mockSchoolService.getSchools.mockReturnValueOnce(of({ data: [schools[0]], total: 1, page: 1, limit: 10, totalPages: 1 }));
+    component.setStatusFilter('active');
+    expect(component.totalSchools()).toBe(1);
+    expect(component.overallTotal()).toBe(9);
+
+    component.searchTerm.set('poly');
+    mockSchoolService.getSchools.mockClear();
+    component.resetFilters();
+    expect(component.searchTerm()).toBe('');
+    expect(component.selectedStatus()).toBe('ALL');
+    expect(mockSchoolService.getSchools).toHaveBeenCalledTimes(1);
+  });
+
+  it('clamps past-end empty pages and reloads without looping', () => {
+    mockSchoolService.getSchools.mockClear();
+    mockSchoolService.getSchools
+      .mockReturnValueOnce(of({ data: [], total: 12, page: 5, limit: 10, totalPages: 2 }))
+      .mockReturnValueOnce(of({ data: [schools[0]], total: 12, page: 2, limit: 10, totalPages: 2 }));
+
+    component.currentPage.set(5);
+    component.loadSchools();
+
+    expect(component.currentPage()).toBe(2);
+    expect(mockSchoolService.getSchools).toHaveBeenCalledTimes(2);
+  });
+
+  it('shows multi-school summary badge instead of active school only', () => {
+    session.setUser({
+      id: 'multi-admin',
+      email: 'multi@school.edu',
+      fullName: 'Multi Admin',
+      status: 'ACTIVE',
+      role: 'SCHOOL_ADMIN',
+      permissions: ['schools:read'],
+      schoolIds: ['school-1', 'school-2'],
+      schools: [
+        { id: 'school-1', name: 'School 1', status: 'active' },
+        { id: 'school-2', name: 'School 2', status: 'active' }
+      ],
+      isPlatformAdmin: false,
+      assignments: []
+    });
+
+    expect(component.scopedSchoolName()).toBe('All assigned schools (2)');
+  });
 });

@@ -114,9 +114,15 @@ export class SystemService {
       this.readServerVariables(),
     ]);
 
+    const isDegraded = activity === null || size === null || server === null;
+    const degradedParts: string[] = [];
+    if (activity === null) degradedParts.push('server status variables');
+    if (size === null) degradedParts.push('schema size metadata');
+    if (server === null) degradedParts.push('server version variables');
+
     return new DatabaseStatusEntity({
-      status: activity === null ? 'degraded' : 'ok',
-      message: activity === null ? 'Connected; the server status variables are not readable.' : health.message,
+      status: isDegraded ? 'degraded' : 'ok',
+      message: isDegraded ? `Connected; ${degradedParts.join(', ')} not readable.` : health.message,
       latencyMs,
       version: server?.version ?? null,
       name: server?.name ?? null,
@@ -150,7 +156,9 @@ export class SystemService {
 
       const numeric = (name: string): number | null => {
         const raw = variables.get(name);
-        return raw === undefined ? null : Number(raw);
+        if (raw === undefined) return null;
+        const parsed = Number(raw);
+        return Number.isFinite(parsed) ? parsed : null;
       };
 
       return {
@@ -248,9 +256,9 @@ export class SystemService {
       count(() => this.prisma.school.count({ where: { status: 'active' } })),
       count(() => this.prisma.school.count({ where: { status: 'deactivated' } })),
       count(() => this.prisma.role.count()),
-      count(() => this.prisma.group.count()),
+      count(() => this.prisma.group.count({ where: { deletedAt: null } })),
       count(() => this.prisma.userAssignment.count({ where: { deletedAt: null } })),
-      count(() => this.prisma.document.count()),
+      count(() => this.prisma.document.count({ where: { deletedAt: null, space: { deletedAt: null } } })),
       count(() => this.prisma.space.count({ where: { deletedAt: null } })),
       count(() => this.prisma.auditEvent.count()),
       count(() => this.prisma.session.count({ where: { revokedAt: null, expiresAt: { gt: new Date() } } })),

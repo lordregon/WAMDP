@@ -4,7 +4,7 @@
     <app-card [showHeader]="false" blockClass="dashboard-card" class="cursor-pointer" (click)="setStatusFilter(SCHOOL_STATUS_ALL)">
       <h6 class="mb-2 f-w-400 text-muted">Total Schools</h6>
       <h4 class="mb-3">
-        {{ totalSchools() }}
+        {{ overallTotal() }}
         <span class="badge bg-light-primary border border-primary">All</span>
       </h4>
       <p class="mb-0 text-muted text-sm">
@@ -132,7 +132,7 @@
                 <td colspan="4" class="text-center py-5 text-muted">
                   @if (searchTerm() || selectedStatus() !== SCHOOL_STATUS_ALL) {
                     No schools match the current filters.
-                    <button type="button" class="btn btn-link btn-sm p-0 align-baseline" (click)="clearSearch(); setStatusFilter(SCHOOL_STATUS_ALL)">
+                    <button type="button" class="btn btn-link btn-sm p-0 align-baseline" (click)="resetFilters()">
                       Clear filters
                     </button>
                   } @else {
