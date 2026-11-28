@@ -1482,7 +1482,7 @@ export class IdentityAndAccessService {
   async createRole(
     dto: CreateRoleDto,
     actor: AuthenticatedUser,
-    _auditContext: AuditRequestContext = SYSTEM_AUDIT_CONTEXT,
+    auditContext: AuditRequestContext = SYSTEM_AUDIT_CONTEXT,
   ): Promise<RoleEntity> {
     if (schoolsWithPermission(actor, 'system:manage') !== 'all') {
       throw new ForbiddenException('Only platform administrators may create roles');
@@ -1506,6 +1506,23 @@ export class IdentityAndAccessService {
         await tx.rolePermission.createMany({
           data: permissions.map((p) => ({ roleId: created.id, permissionId: p.id })),
         });
+
+        // #52: the role and its permissions commit with the audit row that says which capabilities it
+        // hands out, so a failed append rolls the whole creation back.
+        await this.audit.record(
+          AuditEvents.roleCreated(
+            {
+              roleId: created.id,
+              role: created.name,
+              scope: created.scope,
+              permissionsAfter: permissions.map((permission) => permission.code),
+              createdBy: { userId: actor.id, role: actor.role, schoolId: actor.schoolId },
+            },
+            auditContext,
+          ),
+          tx,
+        );
+
         return created;
       });
       return await this.findRoleById(role.id);
@@ -1696,7 +1713,8 @@ export class IdentityAndAccessService {
               previousName: role.name,
               previousScope: role.scope,
               scope: nextScope,
-              permissions: nextCodes ?? previousCodes,
+              permissionsBefore: previousCodes,
+              permissionsAfter: nextCodes ?? previousCodes,
               addedPermissions: nextCodes ? nextCodes.filter((code) => !previousCodes.includes(code)) : [],
               removedPermissions: nextCodes ? previousCodes.filter((code) => !nextCodes.includes(code)) : [],
               updatedBy: { userId: actor.id, role: actor.role, schoolId: actor.schoolId },
@@ -1759,7 +1777,11 @@ export class IdentityAndAccessService {
         throw new NotFoundException(`Role '${id}' not found`);
       }
 
-      const role = await tx.role.findFirst({ where: { id: locked[0].id } });
+      const role = await tx.role.findFirst({
+        where: { id: locked[0].id },
+        // #52: the permission set the role granted at the moment it went away (the "before" side).
+        include: { rolePermissions: { include: { permission: { select: { code: true } } } } },
+      });
       if (!role) {
         throw new NotFoundException(`Role '${id}' not found`);
       }
@@ -1799,6 +1821,7 @@ export class IdentityAndAccessService {
             roleId: role.id,
             role: role.name,
             scope: role.scope,
+            permissions: role.rolePermissions.map((rolePermission) => rolePermission.permission.code),
             documentAccessRulesRemoved: documentAccessRules,
             assignmentRecordsRemoved: assignmentRecords,
             deletedBy: { userId: actor.id, role: actor.role, schoolId: actor.schoolId },

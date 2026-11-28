@@ -904,6 +904,8 @@ describe('IdentityAndAccessService - User Invitation (Issue #9)', () => {
           id: 'custom-id',
           name: 'CUSTOM_TA',
           scope: 'school',
+          // #52: the delete audits the set the role granted.
+          rolePermissions: [{ permission: { code: 'documents:read' } }],
         });
         mockPrisma.userAssignment.findMany.mockResolvedValueOnce([]);
         mockPrisma.userAssignment.count.mockResolvedValueOnce(0);
