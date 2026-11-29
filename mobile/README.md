@@ -61,10 +61,16 @@ The tab bar is built from `src/services/permissions.ts`: each tab declares the p
 | Saved answers | `answers:save` | ✅ | — | ✅ | ✅ |
 | Profile | — | ✅ | ✅ | ✅ | ✅ |
 
-Detail screens are pushed over the tabs: `chat/[id]`, `library/[spaceId]`,
-`library/document/[documentId]`. Profile also lists the rights ("Import de documents", "Lecture hors
-ligne", "Enregistrer des réponses") and holds the two preferences: **language (FR/EN)** and **appearance
-(system/light/dark)**.
+Detail screens are pushed over the tabs: `library/[spaceId]`, `library/document/[documentId]`, and
+`groups` ("Mes groupes", reached from the history drawer and from Profile).
+
+The assistant follows the pattern of a web AI app: after the sign-in the app lands on a **new
+conversation** (`/chat`), and the previous conversations live in a **drawer** that slides in from the left
+— opened from the menu button of the header — with a "new conversation" shortcut, the groups of the person
+and the history grouped by day. Opening a chat pushes `chat/[id]` with the same composer.
+
+Profile lists the rights ("Import de documents", "Lecture hors ligne", "Enregistrer des réponses") and
+holds the two preferences: **language (FR/EN)** and **appearance (system/light/dark)**.
 
 ### Reviewing the variants
 
@@ -85,6 +91,10 @@ data integration.
 - Colours: the palette of the portal (`#096DD9` primary, `#023B95` deep blue, its success/danger/warning
   badges). They exist twice on purpose — `src/theme/tokens.ts` for JavaScript and `src/global.css` as
   Tailwind tokens — with the same values.
+- **Dark mode is its own palette**, not a dimmed light one: a deeper background (`#0B0E12`) with cards two
+  steps above it (`#151A20` / `#1A2027`), borders bright enough to draw the cards (`#2B343E`), a lighter
+  brand blue (`#5AA8FF`) that keeps contrast on dark surfaces, and softened shadows (edges do the work on
+  dark). Light and dark are switched from Profile (system / light / dark).
 
 ## Internationalisation
 

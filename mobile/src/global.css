@@ -20,6 +20,7 @@
     --app-muted: #f1f3f5;
     --app-muted-foreground: #6b7280;
     --app-border: #e3e6ea;
+    --app-border-strong: #d3d8de;
     --app-secondary: #f1f3f5;
     --app-accent: #e8f1fc;
     --app-sidebar: #ffffff;
@@ -40,30 +41,31 @@
   }
 
   @variant dark {
-    --app-background: #101214;
-    --app-foreground: #eceef1;
-    --app-card: #181b1f;
-    --app-user-bubble: #15263a;
-    --app-muted: #20242a;
-    --app-muted-foreground: #9ba3ae;
-    --app-border: #2a2f36;
-    --app-secondary: #1d2126;
-    --app-accent: #15263a;
-    --app-sidebar: #14171a;
-    --app-primary: #4c9ef5;
-    --app-primary-deep: #0b2a5b;
-    --app-primary-soft: #15263a;
-    --app-success: #4ade80;
-    --app-success-soft: #122a1b;
-    --app-danger: #f87171;
-    --app-danger-soft: #2a1414;
-    --app-warning: #fbbf24;
-    --app-warning-soft: #2a2010;
-    --app-preview: #20242a;
-    --app-shadow-card: 0 1px 3px oklch(0 0 0 / 0.2), 0 1px 2px oklch(0 0 0 / 0.15);
-    --app-shadow-float: 0 4px 16px oklch(0 0 0 / 0.3), 0 1px 4px oklch(0 0 0 / 0.2);
-    --app-shadow-composer: 0 2px 8px oklch(0 0 0 / 0.2), 0 0 0 1px oklch(0 0 0 / 0.1);
-    --app-shadow-composer-focus: 0 4px 16px oklch(0 0 0 / 0.3), 0 0 0 1px oklch(0 0 0 / 0.15);
+    --app-background: #0b0e12;
+    --app-foreground: #f1f4f8;
+    --app-card: #151a20;
+    --app-user-bubble: #16283f;
+    --app-muted: #1e252d;
+    --app-muted-foreground: #a6b0bd;
+    --app-border: #2b343e;
+    --app-border-strong: #3a4550;
+    --app-secondary: #1e252d;
+    --app-accent: #16283f;
+    --app-sidebar: #11161c;
+    --app-primary: #5aa8ff;
+    --app-primary-deep: #0a1f3d;
+    --app-primary-soft: #16283f;
+    --app-success: #5cd68a;
+    --app-success-soft: #12291b;
+    --app-danger: #ff7b72;
+    --app-danger-soft: #2a1416;
+    --app-warning: #ffc759;
+    --app-warning-soft: #2a2110;
+    --app-preview: #1e252d;
+    --app-shadow-card: 0 1px 2px oklch(0 0 0 / 0.5);
+    --app-shadow-float: 0 8px 24px oklch(0 0 0 / 0.55);
+    --app-shadow-composer: 0 1px 2px oklch(0 0 0 / 0.4);
+    --app-shadow-composer-focus: 0 2px 10px oklch(0 0 0 / 0.55);
   }
 }
 
@@ -75,6 +77,7 @@
   --color-muted: var(--app-muted);
   --color-muted-foreground: var(--app-muted-foreground);
   --color-border: var(--app-border);
+  --color-border-strong: var(--app-border-strong);
   --color-secondary: var(--app-secondary);
   --color-accent: var(--app-accent);
   --color-sidebar: var(--app-sidebar);

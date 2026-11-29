@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, TextInput, View } from "react-native";
-import { Send, WifiOff } from "lucide-react-native";
+import { Menu, Send, WifiOff } from "lucide-react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { Icon } from "@/components/icon";
@@ -11,12 +11,12 @@ import { useTheme } from "@/theme/theme-provider";
 import { FONTS } from "@/theme/fonts";
 import { RADIUS } from "@/theme/tokens";
 import { useChatThreadViewModel } from "@/view-models/chat/use-chat-view-model";
+import { ChatHistoryDrawer } from "./chat-history-drawer";
 
 /**
  * One conversation (#131): the chat thread as it looks today, dressed in the Orvia theme — assistant
  * answers flat on the background with their source chips, the user in a blue bubble, and the composer
- * above the keyboard. Streaming arrives with the assistant issue; the composer only adds a local
- * "pending" message here.
+ * above the keyboard. The history of the conversations slides in from the left.
  */
 export function ChatThreadView({ chatId }: { chatId: string }) {
   const { messages, question, setQuestion, send, chat } = useChatThreadViewModel(chatId);
@@ -25,11 +25,21 @@ export function ChatThreadView({ chatId }: { chatId: string }) {
   const insets = useSafeAreaInsets();
   const scrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
   const [offline] = useState(true);
+  const [drawerOpen, setDrawerOpen] = useState(false);
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.background }}>
-      <View style={{ paddingTop: insets.top + 6, paddingHorizontal: 16, paddingBottom: 10, flexDirection: "row", alignItems: "center", gap: 10 }}>
-        <OrviaMark size={30} />
+      <View style={{ paddingTop: insets.top + 6, paddingHorizontal: 12, paddingBottom: 10, flexDirection: "row", alignItems: "center", gap: 8 }}>
+        <Pressable
+          onPress={() => setDrawerOpen(true)}
+          accessibilityRole="button"
+          accessibilityLabel={t.chat.history}
+          hitSlop={8}
+          style={{ width: 36, height: 36, borderRadius: RADIUS.md, alignItems: "center", justifyContent: "center", backgroundColor: colors.cardMuted }}
+        >
+          <Icon icon={Menu} style={{ width: 19, height: 19, color: colors.text }} />
+        </Pressable>
+        <OrviaMark size={26} />
         <View style={{ flex: 1, minWidth: 0 }}>
           <Text style={{ fontFamily: FONTS.brand, fontSize: 16, color: colors.text }} numberOfLines={1}>
             {chat?.title ?? t.chat.title}
@@ -141,6 +151,8 @@ export function ChatThreadView({ chatId }: { chatId: string }) {
           ) : null}
         </View>
       </KeyboardAvoidingView>
+
+      <ChatHistoryDrawer open={drawerOpen} onClose={() => setDrawerOpen(false)} />
     </View>
   );
 }

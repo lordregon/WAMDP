@@ -1,5 +1,6 @@
 import { Platform, Text, View } from "react-native";
-import { Check, ChevronRight, Globe, Info, Moon, Smartphone, Sun } from "lucide-react-native";
+import { useRouter } from "expo-router";
+import { Check, ChevronRight, Globe, Info, Moon, Smartphone, Sun, Users } from "lucide-react-native";
 
 import { Icon } from "@/components/icon";
 import { Screen } from "@/components/ui/screen";
@@ -24,6 +25,7 @@ export function ProfileView() {
   const { user, devices, sync, role, setRole, capabilities } = useProfileViewModel();
   const { t, language, setLanguage } = useI18n();
   const { mode, setMode, colors } = useTheme();
+  const router = useRouter();
 
   const themeOptions: { value: ThemeMode; label: string }[] = [
     { value: "system", label: t.profile.themeSystem },
@@ -49,6 +51,17 @@ export function ProfileView() {
             </View>
           </View>
         </View>
+      </Card>
+
+      <Card padded={false} style={{ marginTop: 12 }}>
+        <ListRow
+          title={t.groups.title}
+          subtitle={t.groups.subtitle}
+          left={<Icon icon={Users} style={{ width: 18, height: 18, color: colors.primary }} />}
+          right={<Icon icon={ChevronRight} style={{ width: 17, height: 17, color: colors.textMuted }} />}
+          onPress={() => router.push("/groups")}
+          style={{ borderBottomWidth: 0 }}
+        />
       </Card>
 
       <View style={{ height: 16 }} />

@@ -4,6 +4,10 @@
  * The colours come from the portal (primary #096DD9, the deep #023B95 of the logo gradient, the
  * success/danger/warning of its badges); the surfaces are the portal's greys. `global.css` mirrors
  * these as Tailwind tokens so `className` and inline styles agree.
+ *
+ * The dark palette is not a dimmed copy of the light one: the surfaces are deeper and the borders a
+ * touch brighter, so cards still read as cards on an OLED screen, and the brand blue is lightened
+ * (#5AA8FF) to keep AA contrast on dark surfaces.
  */
 export type ThemeMode = "light" | "dark" | "system";
 
@@ -15,9 +19,14 @@ export interface ThemeColors {
   /** Pale blue tint, for selected chips and the user bubble. */
   primarySoft: string;
   background: string;
+  /** Card surface, one step above the background. */
   card: string;
+  /** A raised card (sheet, composer, floating menu). */
+  cardElevated: string;
   cardMuted: string;
   border: string;
+  /** A brighter border for the top edge of a raised card, so it separates on dark. */
+  borderStrong: string;
   text: string;
   textMuted: string;
   success: string;
@@ -37,10 +46,12 @@ export const LIGHT: ThemeColors = {
   primarySoft: "#E8F1FC",
   background: "#F7F8FA",
   card: "#FFFFFF",
+  cardElevated: "#FFFFFF",
   cardMuted: "#F1F3F5",
   border: "#E3E6EA",
+  borderStrong: "#D3D8DE",
   text: "#121417",
-  textMuted: "#6B7280",
+  textMuted: "#68707B",
   success: "#15803D",
   successSoft: "#E7F6EC",
   danger: "#B91C1C",
@@ -52,23 +63,28 @@ export const LIGHT: ThemeColors = {
 };
 
 export const DARK: ThemeColors = {
-  primary: "#4C9EF5",
-  primaryDeep: "#0B2A5B",
-  primarySoft: "#15263A",
-  background: "#101214",
-  card: "#181B1F",
-  cardMuted: "#20242A",
-  border: "#2A2F36",
-  text: "#ECEEF1",
-  textMuted: "#9BA3AE",
-  success: "#4ADE80",
-  successSoft: "#122A1B",
-  danger: "#F87171",
-  dangerSoft: "#2A1414",
-  warning: "#FBBF24",
-  warningSoft: "#2A2010",
-  preview: "#20242A",
-  overlay: "rgba(0,0,0,0.5)",
+  // Lighter blue than the portal's #096DD9: on a dark surface the original reads too heavy.
+  primary: "#5AA8FF",
+  primaryDeep: "#0A1F3D",
+  primarySoft: "#16283F",
+  // Deeper than before, so the cards (two steps above) stand out.
+  background: "#0B0E12",
+  card: "#151A20",
+  cardElevated: "#1A2027",
+  cardMuted: "#1E252D",
+  // Borders are visible enough to draw the cards, without looking like a wireframe.
+  border: "#2B343E",
+  borderStrong: "#3A4550",
+  text: "#F1F4F8",
+  textMuted: "#A6B0BD",
+  success: "#5CD68A",
+  successSoft: "#12291B",
+  danger: "#FF7B72",
+  dangerSoft: "#2A1416",
+  warning: "#FFC759",
+  warningSoft: "#2A2110",
+  preview: "#1E252D",
+  overlay: "rgba(0,0,0,0.6)",
 };
 
 export const RADIUS = { sm: 8, md: 12, lg: 18, pill: 999 } as const;

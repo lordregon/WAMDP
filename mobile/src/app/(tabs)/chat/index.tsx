@@ -1,6 +1,6 @@
-import { ChatListView } from "@/views/chat/chat-list-view";
+import { NewChatView } from "@/views/chat/new-chat-view";
 
-/** Chat tab: the conversations of the assistant. */
+/** Chat tab: a new conversation, like the landing screen of a web AI app. History is in the drawer. */
 export default function ChatTab() {
-  return <ChatListView />;
+  return <NewChatView />;
 }

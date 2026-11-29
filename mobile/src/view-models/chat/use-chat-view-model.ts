@@ -1,19 +1,22 @@
 import { useMemo, useState } from "react";
 
 import { DEMO_CHATS } from "@/demo/demo-data";
-import type { Chat, ChatMessage, ScreenState } from "@/models";
+import type { Chat, ChatMessage } from "@/models";
 
 /**
- * View-model of the conversation list (#131). It exposes the data the view renders and nothing else:
- * the screens keep `useChatListViewModel().chats` and the state switcher.
- * TODO(#132): replace the demo array with a call through the API/sync services.
+ * View-model of the history drawer (#131): the previous conversations grouped by day, and the shortcuts
+ * the drawer offers. No fetching yet — TODO(#132): read the conversations through the API/sync services.
  */
-export function useChatListViewModel() {
-  const [state, setState] = useState<ScreenState>("default");
+export function useChatHistoryViewModel() {
+  const sections = useMemo(() => {
+    const groups = new Map<string, Chat[]>();
+    for (const chat of DEMO_CHATS) {
+      groups.set(chat.whenLabel, [...(groups.get(chat.whenLabel) ?? []), chat]);
+    }
+    return [...groups.entries()];
+  }, []);
 
-  const chats = useMemo<Chat[]>(() => (state === "empty" ? [] : DEMO_CHATS), [state]);
-
-  return { chats, state, setState };
+  return { sections };
 }
 
 /** View-model of one conversation: the thread and the composer of the demo question. */
