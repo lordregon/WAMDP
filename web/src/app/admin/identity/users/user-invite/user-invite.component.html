@@ -178,14 +178,22 @@
             <select
               id="bulk-school"
               class="form-select"
+              [class.is-invalid]="fieldError('schoolId')"
               [formControl]="form.controls.schoolId"
               (change)="onSchoolChange($any($event.target).value)"
             >
-              @for (school of schools(); track school.id) {
+              @if (selectableSchools().length === 0) {
+                <option value="">No active schools available</option>
+              }
+              @for (school of selectableSchools(); track school.id) {
                 <option [value]="school.id">{{ school.name }}</option>
               }
             </select>
-            <div class="form-text">Every row of the batch is invited into this school; its domains decide which emails are accepted.</div>
+            @if (fieldError('schoolId')) {
+              <div class="invalid-feedback d-block">{{ fieldError('schoolId') }}</div>
+            } @else {
+              <div class="form-text">Every row of the batch is invited into this school; its domains decide which emails are accepted.</div>
+            }
           </div>
         } @else {
           <div class="mb-3">
@@ -250,7 +258,7 @@
               type="button"
               class="btn btn-sm btn-primary ms-auto"
               id="run-bulk"
-              [disabled]="isBulkRunning() || bulkReadyCount() === 0"
+              [disabled]="isBulkRunning() || bulkReadyCount() === 0 || !canInvite()"
               (click)="runBulk()"
             >
               @if (isBulkRunning()) {
@@ -423,14 +431,22 @@
               <select
                 id="invite-school"
                 class="form-select"
+                [class.is-invalid]="fieldError('schoolId')"
                 formControlName="schoolId"
                 (change)="onSchoolChange($any($event.target).value)"
               >
-                @for (school of schools(); track school.id) {
+                @if (selectableSchools().length === 0) {
+                  <option value="">No active schools available</option>
+                }
+                @for (school of selectableSchools(); track school.id) {
                   <option [value]="school.id">{{ school.name }}</option>
                 }
               </select>
-              <div class="form-text">The school whose domains the email must match.</div>
+              @if (fieldError('schoolId')) {
+                <div class="invalid-feedback d-block">{{ fieldError('schoolId') }}</div>
+              } @else {
+                <div class="form-text">The school whose domains the email must match.</div>
+              }
             </div>
           } @else {
             <div class="mb-3">
@@ -456,22 +472,33 @@
 
           <div class="mb-3">
             <label class="form-label" for="invite-group">Group (optional)</label>
-            <select id="invite-group" class="form-select" formControlName="groupId" [disabled]="isGroupsLoading()">
+            <select id="invite-group" class="form-select" formControlName="groupId" [disabled]="isGroupsLoading() || isPlatformRoleSelected()">
               <option value="">No group</option>
               @for (group of groups(); track group.id) {
                 <option [value]="group.id">{{ group.name }} ({{ group.type }})</option>
               }
             </select>
             <div class="form-text">
-              Puts the person in a class, department or team of the school straight away.
-              @if (isGroupsLoading()) {
-                <span> Loading groups...</span>
+              @if (isPlatformRoleSelected()) {
+                <span>Platform roles cannot be limited to a school group.</span>
+              } @else {
+                Puts the person in a class, department or team of the school straight away.
+                @if (isGroupsLoading()) {
+                  <span> Loading groups...</span>
+                }
               }
             </div>
           </div>
 
+          @if (!canInvite()) {
+            <div class="alert alert-warning py-2" role="alert">
+              <i class="ti ti-lock me-1"></i>
+              You do not have `users:invite` permission for this school.
+            </div>
+          }
+
           <div class="d-flex align-items-center gap-2">
-            <button type="submit" class="btn btn-primary" [disabled]="isSaving()">
+            <button type="submit" class="btn btn-primary" [disabled]="isSaving() || !canInvite()">
               @if (isSaving()) {
                 <span class="spinner-border spinner-border-sm me-1" role="status"></span>
               }

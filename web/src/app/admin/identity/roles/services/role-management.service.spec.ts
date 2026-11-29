@@ -158,7 +158,7 @@ describe('RoleManagementService', () => {
     expect(categories.find((c) => c.key === 'documents')?.permissions.length).toBe(1);
   });
 
-  it('offers every groups permission in the "Academic Groups & Classes" category (#54)', () => {
+  it('offers every groups permission in the "Academic Groups & Classes" category (#56)', () => {
     const categories = service.groupPermissions(
       ['groups:create', 'groups:read', 'groups:update', 'groups:delete', 'groups:manage_members'].map((code) => ({
         code,

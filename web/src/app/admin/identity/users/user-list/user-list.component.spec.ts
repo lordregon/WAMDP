@@ -235,4 +235,71 @@ describe('UserListComponent', () => {
     expect(component.canTouchUser(platformUser)).toBe(false);
     expect(component.canChangeUserStatus({ ...mockUsers[0], id: 'sa-1' })).toBe(false);
   });
+
+  it('keeps overallTotal unfiltered, clamps past-end empty pages, and reloads on activeSchoolId change', () => {
+    expect(component.overallTotal()).toBe(2);
+
+    mockUserService.getUsers.mockImplementationOnce(() =>
+      of({ data: [mockUsers[1]], total: 1, page: 1, limit: 10, totalPages: 1 })
+    );
+    component.setStatusFilter('SUSPENDED');
+    expect(component.totalUsers()).toBe(1);
+    expect(component.overallTotal()).toBe(2);
+
+    component.resetFilters();
+    expect(component.hasActiveFilters()).toBe(false);
+
+    mockUserService.getUsers
+      .mockImplementationOnce(() => of({ data: [], total: 15, page: 4, limit: 10, totalPages: 2 }))
+      .mockImplementationOnce(() => of({ data: [mockUsers[0]], total: 15, page: 2, limit: 10, totalPages: 2 }));
+    component.currentPage.set(4);
+    component.loadUsers();
+    expect(component.currentPage()).toBe(2);
+
+    session.setUser({
+      id: 'multi-sa',
+      email: 'multi@school.edu',
+      fullName: 'Multi SA',
+      status: 'ACTIVE',
+      role: 'SCHOOL_ADMIN',
+      permissions: ['users:read', 'users:update', 'users:suspend'],
+      schoolIds: ['school-a', 'school-b'],
+      schools: [
+        { id: 'school-a', name: 'School A', status: 'active' },
+        { id: 'school-b', name: 'School B', status: 'active' }
+      ],
+      isPlatformAdmin: false,
+      assignments: [
+        {
+          role: 'SCHOOL_ADMIN',
+          scope: 'school',
+          schoolId: 'school-a',
+          schoolName: 'School A',
+          groupId: null,
+          permissions: ['users:read', 'users:update', 'users:suspend']
+        },
+        {
+          role: 'CONTENT_MANAGER',
+          scope: 'school',
+          schoolId: 'school-b',
+          schoolName: 'School B',
+          groupId: null,
+          permissions: ['users:read']
+        }
+      ]
+    });
+
+    const userInB: UserEntity = {
+      ...mockUsers[0],
+      id: 'user-b',
+      assignments: [{ schoolId: 'school-b', role: 'STUDENT', roleScope: 'group' }]
+    };
+    expect(component.canEditUser(userInB)).toBe(false);
+    expect(component.canChangeUserStatus(userInB)).toBe(false);
+
+    mockUserService.getUsers.mockClear();
+    session.selectSchool('school-b');
+    fixture.detectChanges();
+    expect(mockUserService.getUsers).toHaveBeenCalledWith(expect.objectContaining({ schoolId: 'school-b', page: 1 }));
+  });
 });

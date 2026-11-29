@@ -1,8 +1,12 @@
 import { CommonModule } from '@angular/common';
-import { Component, OnInit, computed, inject, signal } from '@angular/core';
+import { Component, DestroyRef, OnInit, computed, inject, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { AbstractControl, FormBuilder, ReactiveFormsModule, ValidationErrors, Validators } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { GoeyToastService } from 'goey-toast-angular';
+import { EMPTY, Subject, catchError, of, switchMap } from 'rxjs';
+import { sessionGrantsInSchool } from '../../../documents/shared/api-permissions.util';
+import { notBlank, trimmedMaxLength } from '../../../documents/shared/form-validators';
 import { ConfirmationModalComponent } from '../../users/components/confirmation-modal/confirmation-modal.component';
 import {
   SCHOOL_FEATURE_OPTIONS,
@@ -47,7 +51,11 @@ export class SchoolEditComponent implements OnInit {
   private readonly fb = inject(FormBuilder);
   private readonly schoolService = inject(SchoolManagementService);
   private readonly toast = inject(GoeyToastService);
+  private readonly destroyRef = inject(DestroyRef);
   readonly session = inject(PortalSessionService);
+
+  /** Trigger stream for loading/reloading a school so rapid route switches cancel stale requests. */
+  private readonly loadTrigger$ = new Subject<string>();
 
   /** The documented capabilities, rendered as one checkbox each. */
   readonly featureOptions = SCHOOL_FEATURE_OPTIONS;
@@ -70,10 +78,10 @@ export class SchoolEditComponent implements OnInit {
   readonly modalLoading = signal<boolean>(false);
 
   readonly form = this.fb.nonNullable.group({
-    name: ['', [Validators.required, Validators.maxLength(191)]],
+    name: ['', [notBlank, trimmedMaxLength(191)]],
     allowedDomains: ['', [validateDomainList]],
-    maxUsers: ['', [Validators.min(1), Validators.max(1_000_000_000)]],
-    contactEmail: ['', [Validators.email, Validators.maxLength(191)]],
+    maxUsers: this.fb.control<string | number | null>('', [validateMaxUsers]),
+    contactEmail: ['', [validateOptionalEmail, trimmedMaxLength(191)]],
     features: this.fb.nonNullable.group({
       rag: [false],
       offline: [false],
@@ -94,51 +102,103 @@ export class SchoolEditComponent implements OnInit {
   /** `schools:create`: the "new school" form is a platform-admin screen. */
   readonly canCreate = computed<boolean>(() => this.session.hasPermission('schools:create'));
 
-  ngOnInit(): void {
-    const id = this.route.snapshot.paramMap.get('id');
-    if (!id) {
-      // Create mode: nothing to load.
-      return;
+  /** `schools:create` in create mode; per-school `schools:update` in edit mode. */
+  readonly canSave = computed<boolean>(() => {
+    const id = this.schoolId();
+    if (!id) return this.canCreate();
+    if (!this.session.user()) {
+      return this.session.hasPermission('schools:update');
     }
-    this.schoolId.set(id);
-    this.loadSchool(id);
-  }
+    return sessionGrantsInSchool(this.session, id, 'schools:update');
+  });
 
-  loadSchool(id: string): void {
-    this.isLoading.set(true);
-    this.loadError.set('');
-
-    this.schoolService.getSchoolById(id).subscribe({
-      next: (school) => {
+  constructor() {
+    this.loadTrigger$
+      .pipe(
+        switchMap((id) => {
+          this.isLoading.set(true);
+          this.loadError.set('');
+          return this.schoolService.getSchoolById(id).pipe(
+            catchError((error) => {
+              this.loadError.set(
+                this.schoolService.extractErrorMessage(error, 'Failed to load this school.')
+              );
+              this.isLoading.set(false);
+              return EMPTY;
+            })
+          );
+        }),
+        takeUntilDestroyed(this.destroyRef)
+      )
+      .subscribe((school) => {
         this.school.set(school);
         const settings = (school.settings ?? {}) as Record<string, unknown>;
-        this.form.patchValue({
-          name: school.name,
-          allowedDomains: (school.domains ?? []).join(', '),
-          maxUsers: typeof settings[this.maxUsersKey] === 'number' ? String(settings[this.maxUsersKey]) : '',
-          contactEmail: typeof settings[this.contactEmailKey] === 'string' ? String(settings[this.contactEmailKey]) : '',
-          features: this.readFeatures(settings)
-        });
+        this.form.patchValue(
+          {
+            name: school.name,
+            allowedDomains: (school.domains ?? []).join(', '),
+            maxUsers:
+              typeof settings[this.maxUsersKey] === 'number'
+                ? String(settings[this.maxUsersKey])
+                : '',
+            contactEmail:
+              typeof settings[this.contactEmailKey] === 'string'
+                ? String(settings[this.contactEmailKey])
+                : '',
+            features: this.readFeatures(settings)
+          },
+          { emitEvent: false }
+        );
         this.preservedSettings.set(this.unknownSettings(settings));
         this.form.markAsPristine();
         this.isLoading.set(false);
-      },
-      error: (error) => {
-        this.loadError.set(this.schoolService.extractErrorMessage(error, 'Failed to load this school.'));
-        this.isLoading.set(false);
+      });
+
+    this.form.valueChanges.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(() => {
+      if (this.submitError()) {
+        this.submitError.set('');
       }
     });
   }
 
+  ngOnInit(): void {
+    const paramMap$ = this.route.paramMap ?? of(this.route.snapshot.paramMap);
+    paramMap$.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((params) => {
+      const id = params.get('id');
+      this.submitError.set('');
+      if (!id) {
+        // Create mode: clear any previous school state.
+        this.schoolId.set(null);
+        this.school.set(null);
+        this.preservedSettings.set({});
+        this.loadError.set('');
+        this.isLoading.set(false);
+        this.form.reset(
+          {
+            name: '',
+            allowedDomains: '',
+            maxUsers: '',
+            contactEmail: '',
+            features: { rag: false, offline: false, images: false }
+          },
+          { emitEvent: false }
+        );
+        return;
+      }
+      this.schoolId.set(id);
+      this.school.set(null);
+      this.preservedSettings.set({});
+      this.loadSchool(id);
+    });
+  }
+
+  loadSchool(id: string): void {
+    this.loadTrigger$.next(id);
+  }
+
   /** Trimmed name, and the domains the line actually holds (comma and space separated, deduplicated). */
   domainList(): string[] {
-    const raw = this.form.controls.allowedDomains.value ?? '';
-    return [...new Set(
-      raw
-        .split(/[,\s]+/)
-        .map((domain) => domain.trim().toLowerCase())
-        .filter(Boolean)
-    )];
+    return parseDomainEntries(this.form.controls.allowedDomains.value ?? '');
   }
 
   fieldError(controlName: 'name' | 'allowedDomains' | 'maxUsers' | 'contactEmail'): string {
@@ -157,6 +217,12 @@ export class SchoolEditComponent implements OnInit {
     if (control.hasError('invalidDomains')) {
       return `These domains are not valid: ${(control.getError('invalidDomains') as string[]).join(', ')}.`;
     }
+    if (control.hasError('domainsMaxLength')) {
+      return 'The allowed domains list cannot be longer than 1000 characters.';
+    }
+    if (control.hasError('integer')) {
+      return 'The user limit must be a whole number.';
+    }
     if (control.hasError('min')) {
       return 'The user limit must be at least 1.';
     }
@@ -170,7 +236,7 @@ export class SchoolEditComponent implements OnInit {
   }
 
   submit(): void {
-    if (this.isSaving()) return;
+    if (this.isSaving() || !this.canSave()) return;
     this.form.markAllAsTouched();
 
     if (this.form.invalid) {
@@ -196,7 +262,7 @@ export class SchoolEditComponent implements OnInit {
       ? this.schoolService.updateSchool(id, body)
       : this.schoolService.createSchool(payload);
 
-    request$.subscribe({
+    request$.pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: (school) => {
         this.isSaving.set(false);
         this.toast.success(id ? 'School saved' : 'School created', {
@@ -219,6 +285,7 @@ export class SchoolEditComponent implements OnInit {
   }
 
   openStatusModal(action: 'deactivate' | 'reactivate'): void {
+    if (!this.canChangeStatus()) return;
     this.modalAction.set(action);
   }
 
@@ -230,7 +297,7 @@ export class SchoolEditComponent implements OnInit {
   confirmStatusChange(): void {
     const school = this.school();
     const action = this.modalAction();
-    if (!school || !action || this.modalLoading()) return;
+    if (!school || !action || this.modalLoading() || !this.canChangeStatus()) return;
 
     this.modalLoading.set(true);
     const request$ =
@@ -238,7 +305,7 @@ export class SchoolEditComponent implements OnInit {
         ? this.schoolService.deactivateSchool(school.id)
         : this.schoolService.reactivateSchool(school.id);
 
-    request$.subscribe({
+    request$.pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: (updated) => {
         this.school.set(updated);
         this.modalLoading.set(false);
@@ -287,12 +354,12 @@ export class SchoolEditComponent implements OnInit {
     const features = Object.entries(this.form.controls.features.getRawValue())
       .filter(([, enabled]) => enabled)
       .map(([key]) => key);
-    const maxUsers = Number(this.form.controls.maxUsers.value);
-    const contactEmail = this.form.controls.contactEmail.value.trim();
+    const maxUsers = parseMaxUsers(this.form.controls.maxUsers.value);
+    const contactEmail = String(this.form.controls.contactEmail.value ?? '').trim();
 
     return {
       ...this.preservedSettings(),
-      ...(this.form.controls.maxUsers.value.trim() !== '' && Number.isFinite(maxUsers) ? { maxUsers } : {}),
+      ...(maxUsers !== null && Number.isFinite(maxUsers) ? { maxUsers } : {}),
       ...(contactEmail ? { contactEmail } : {}),
       ...(features.length > 0 ? { features } : {})
     };
@@ -308,6 +375,45 @@ export class SchoolEditComponent implements OnInit {
   }
 }
 
+/** Parses deduplicated, trimmed, lowercase domain tokens from comma/whitespace-separated input. */
+function parseDomainEntries(raw: string): string[] {
+  return [...new Set(
+    raw
+      .split(/[,\s]+/)
+      .map((entry) => entry.trim().toLowerCase())
+      .filter(Boolean)
+  )];
+}
+
+/** Parses `<input type="number">` strings/numbers/null safely without `.trim()` on non-strings. */
+function parseMaxUsers(raw: string | number | null | undefined): number | null {
+  if (raw === null || raw === undefined) return null;
+  if (typeof raw === 'number') {
+    return Number.isFinite(raw) ? raw : Number.NaN;
+  }
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  const parsed = Number(trimmed);
+  return Number.isFinite(parsed) ? parsed : Number.NaN;
+}
+
+/** Validates optional integer `maxUsers` within [1, 1_000_000_000]. */
+function validateMaxUsers(control: AbstractControl): ValidationErrors | null {
+  const parsed = parseMaxUsers(control.value as string | number | null | undefined);
+  if (parsed === null) return null;
+  if (!Number.isInteger(parsed)) return { integer: true };
+  if (parsed < 1) return { min: { min: 1, actual: parsed } };
+  if (parsed > 1_000_000_000) return { max: { max: 1_000_000_000, actual: parsed } };
+  return null;
+}
+
+/** Validates optional trimmed email address, ignoring blank whitespace. */
+function validateOptionalEmail(control: AbstractControl): ValidationErrors | null {
+  const trimmed = String(control.value ?? '').trim();
+  if (!trimmed) return null;
+  return Validators.email({ value: trimmed } as AbstractControl);
+}
+
 /** Drops `null`/`undefined`/empty-array entries so two semantically equal settings compare equal. */
 function normaliseSettings(settings: Record<string, unknown>): Record<string, unknown> {
   return Object.fromEntries(
@@ -318,15 +424,17 @@ function normaliseSettings(settings: Record<string, unknown>): Record<string, un
   );
 }
 
-/** Rejects an `allowedDomains` line holding anything that is not `example.edu` shaped. */
+/** Rejects an `allowedDomains` line holding invalid entries or exceeding the API's 1000-character column limit. */
 function validateDomainList(control: AbstractControl): ValidationErrors | null {
-  const raw = String(control.value ?? '');
-  const entries = raw
-    .split(/[,\s]+/)
-    .map((entry) => entry.trim().toLowerCase())
-    .filter(Boolean);
-
+  const entries = parseDomainEntries(String(control.value ?? ''));
   const invalid = entries.filter((entry) => !DOMAIN_PATTERN.test(entry));
-  return invalid.length > 0 ? { invalidDomains: invalid } : null;
+  if (invalid.length > 0) {
+    return { invalidDomains: invalid };
+  }
+  const normalizedLength = entries.join(',').length;
+  if (normalizedLength > 1000) {
+    return { domainsMaxLength: { max: 1000, actual: normalizedLength } };
+  }
+  return null;
 }
 

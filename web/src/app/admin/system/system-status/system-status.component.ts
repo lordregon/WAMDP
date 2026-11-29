@@ -2,6 +2,7 @@ import { CommonModule } from '@angular/common';
 import { Component, DestroyRef, OnInit, computed, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { GoeyToastService } from 'goey-toast-angular';
+import { EMPTY, Subject, catchError, switchMap } from 'rxjs';
 import { CardComponent } from '../../theme/shared/components/card/card.component';
 import { PortalSessionService } from '../../identity/services/portal-session.service';
 import { SystemStatus } from '../models/system-status.model';
@@ -60,7 +61,37 @@ export class SystemStatusComponent implements OnInit {
     return Math.min(100, Math.round((db.connections / db.maxConnections) * 100));
   });
 
+  private readonly loadTrigger$ = new Subject<boolean>();
   private timer?: ReturnType<typeof setInterval>;
+
+  constructor() {
+    this.loadTrigger$
+      .pipe(
+        switchMap((first) => {
+          first ? this.isLoading.set(true) : this.isRefreshing.set(true);
+          this.errorMessage.set('');
+          return this.systemService.getStatus().pipe(
+            catchError((error) => {
+              const message = this.systemService.extractErrorMessage(error);
+              this.errorMessage.set(message);
+              this.isLoading.set(false);
+              this.isRefreshing.set(false);
+              if (first) {
+                this.toast.error('System status unavailable', { description: message });
+              }
+              return EMPTY;
+            })
+          );
+        }),
+        takeUntilDestroyed(this.destroyRef)
+      )
+      .subscribe((status) => {
+        this.status.set(status);
+        this.lastUpdated.set(new Date(status.generatedAt));
+        this.isLoading.set(false);
+        this.isRefreshing.set(false);
+      });
+  }
 
   ngOnInit(): void {
     this.load(true);
@@ -70,34 +101,15 @@ export class SystemStatusComponent implements OnInit {
       }
     }, 30_000);
     this.destroyRef.onDestroy(() => {
-      if (this.timer) clearInterval(this.timer);
+      if (this.timer) {
+        clearInterval(this.timer);
+        this.timer = undefined;
+      }
     });
   }
 
   load(first: boolean): void {
-    first ? this.isLoading.set(true) : this.isRefreshing.set(true);
-    this.errorMessage.set('');
-
-    this.systemService
-      .getStatus()
-      .pipe(takeUntilDestroyed(this.destroyRef))
-      .subscribe({
-        next: (status) => {
-          this.status.set(status);
-          this.lastUpdated.set(new Date(status.generatedAt));
-          this.isLoading.set(false);
-          this.isRefreshing.set(false);
-        },
-        error: (error) => {
-          const message = this.systemService.extractErrorMessage(error);
-          this.errorMessage.set(message);
-          this.isLoading.set(false);
-          this.isRefreshing.set(false);
-          if (first) {
-            this.toast.error('System status unavailable', { description: message });
-          }
-        }
-      });
+    this.loadTrigger$.next(first);
   }
 
   refresh(): void {

@@ -52,6 +52,14 @@ export class ListUsersQueryDto {
   @IsOptional()
   groupId?: string;
 
+  @ApiPropertyOptional({
+    example: '123e4567-e89b-12d3-a456-426614174003',
+    description: 'Exclude users who already belong to this group (used by the add-members picker)',
+  })
+  @IsUUID()
+  @IsOptional()
+  excludeGroupId?: string;
+
   @ApiPropertyOptional({ enum: ['INVITED', 'ACTIVE', 'SUSPENDED'], description: 'Account status' })
   @Transform(upper)
   @IsIn(['INVITED', 'ACTIVE', 'SUSPENDED'])

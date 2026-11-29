@@ -4,7 +4,7 @@ import { IsInt, IsOptional, IsString, Max, MaxLength, Min } from 'class-validato
 
 const trimmed = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
 
-/** Query of GET /groups/:id/members (#54): the roster, page by page. */
+/** Query of GET /groups/:id/members (#56): the roster, page by page. */
 export class ListGroupMembersQueryDto {
   @ApiPropertyOptional({ example: 1, default: 1, description: 'Page number (minimum 1)' })
   @Type(() => Number)

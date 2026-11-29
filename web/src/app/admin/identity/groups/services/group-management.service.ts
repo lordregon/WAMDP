@@ -14,7 +14,7 @@ import {
 } from '../models/group.model';
 
 /**
- * Groups (classes, departments, teams) and their rosters (#54).
+ * Groups (classes, departments, teams) and their rosters (#56).
  *
  * The API does the scoping: a platform admin reads and changes every school's groups, a school admin only
  * their own, and a content manager can read the groups of their school (`groups:read`). Member changes

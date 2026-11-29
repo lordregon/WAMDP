@@ -32,7 +32,13 @@
       Loading the school...
     </div>
   </div>
-} @else {
+} @else if (!loadError()) {
+  @if (isEditMode() && !canSave()) {
+    <div class="alert alert-warning" role="alert">
+      <i class="ti ti-lock me-1"></i>
+      You do not have permission to edit this school (`schools:update` is required in this institution).
+    </div>
+  }
   <div class="row">
     <div class="col-12 col-xl-8">
       <div class="card">
@@ -167,7 +173,7 @@
             </fieldset>
 
             <div class="d-flex align-items-center gap-2">
-              <button type="submit" class="btn btn-primary" [disabled]="isSaving()">
+              <button type="submit" class="btn btn-primary" [disabled]="isSaving() || !canSave()">
                 @if (isSaving()) {
                   <span class="spinner-border spinner-border-sm me-1" role="status"></span>
                 }
