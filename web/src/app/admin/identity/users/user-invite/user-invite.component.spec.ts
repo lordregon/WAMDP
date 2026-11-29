@@ -533,6 +533,80 @@ describe('UserInviteComponent (#58)', () => {
       expect(component.canPickSchool()).toBe(true);
       expect(component.selectableSchools().map((s) => s.id)).toEqual(['school-a', 'school-b']);
       expect(component.canInvite()).toBe(true);
+
+      session.selectSchool('school-c');
+      fixture.detectChanges();
+      expect(component.form.controls.schoolId.value).toBe('school-a');
+
+      session.selectSchool('school-b');
+      fixture.detectChanges();
+      expect(component.form.controls.schoolId.value).toBe('school-b');
+    });
+
+    it('manages role and groupId reactive disabled control states cleanly', async () => {
+      await setup(asPlatformAdmin);
+
+      expect(component.form.controls.role.enabled).toBe(true);
+      expect(component.form.controls.role.value).toBe('STUDENT');
+      expect(component.form.controls.groupId.enabled).toBe(true);
+
+      component.form.controls.groupId.setValue('group-1');
+      component.form.controls.role.setValue('PLATFORM_ADMIN');
+      expect(component.form.controls.groupId.value).toBe('');
+      expect(component.form.controls.groupId.disabled).toBe(true);
+
+      component.form.controls.role.setValue('STUDENT');
+      expect(component.form.controls.groupId.enabled).toBe(true);
+    });
+
+    it('does not re-submit rows already marked created when retrying bulk invitations', async () => {
+      await setup(asSchoolAdmin);
+      component.onBulkTextChange(
+        'email,fullName\nfirst@demo-a.edu,First User\nsecond@demo-a.edu,Second User\n'
+      );
+      component.parseBulk();
+      expect(component.bulkReadyCount()).toBe(2);
+
+      mockUsers.inviteUser.mockClear();
+      mockUsers.inviteUser
+        .mockReturnValueOnce(
+          of({
+            id: 'user-1',
+            email: 'first@demo-a.edu',
+            fullName: 'First User',
+            authProvider: 'google',
+            status: 'INVITED',
+            createdAt: '2026-11-28T10:00:00.000Z',
+            updatedAt: '2026-11-28T10:00:00.000Z'
+          })
+        )
+        .mockReturnValueOnce(throwError(() => ({ status: 400 })));
+
+      await component.runBulk();
+      expect(component.bulkRows()[0].status).toBe('created');
+      expect(component.bulkRows()[1].status).toBe('failed');
+      expect(component.bulkReadyCount()).toBe(1);
+
+      mockUsers.inviteUser.mockClear();
+      mockUsers.inviteUser.mockReturnValueOnce(
+        of({
+          id: 'user-2',
+          email: 'second@demo-a.edu',
+          fullName: 'Second User',
+          authProvider: 'google',
+          status: 'INVITED',
+          createdAt: '2026-11-28T10:00:00.000Z',
+          updatedAt: '2026-11-28T10:00:00.000Z'
+        })
+      );
+
+      await component.runBulk();
+      expect(mockUsers.inviteUser).toHaveBeenCalledTimes(1);
+      expect(mockUsers.inviteUser).toHaveBeenCalledWith(
+        expect.objectContaining({ email: 'second@demo-a.edu' })
+      );
+      expect(component.bulkRows().every((r) => r.status === 'created')).toBe(true);
+      expect(component.bulkReadyCount()).toBe(0);
     });
   });
 });

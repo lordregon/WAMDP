@@ -274,4 +274,11 @@ describe('GroupMembersComponent (#56)', () => {
     expect(component.canManageMembers()).toBe(true);
     expect(component.isPickerOpen()).toBe(false);
   });
+
+  it('clears candidate search when reopening the user picker', () => {
+    component.candidateSearch.set('stale query');
+    component.openPicker();
+    expect(component.isPickerOpen()).toBe(true);
+    expect(component.candidateSearch()).toBe('');
+  });
 });

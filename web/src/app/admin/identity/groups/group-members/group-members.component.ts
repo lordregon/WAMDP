@@ -303,6 +303,11 @@ export class GroupMembersComponent implements OnInit {
 
   openPicker(): void {
     if (!this.canPickUsers()) return;
+    if (this.candidateDebounceTimer) {
+      clearTimeout(this.candidateDebounceTimer);
+      this.candidateDebounceTimer = undefined;
+    }
+    this.candidateSearch.set('');
     this.isPickerOpen.set(true);
     this.pickerError.set('');
     this.selectedUserIds.set(new Set());

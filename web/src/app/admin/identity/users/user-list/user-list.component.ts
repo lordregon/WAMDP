@@ -359,6 +359,35 @@ export class UserListComponent implements OnInit {
   }
 
   /**
+   * Deduplicated school names for the user table column, placing the active/filtered school first
+   * so multi-school users immediately reflect the current scope.
+   */
+  getUserSchoolNames(user: UserEntity): string {
+    const assignments = user.assignments ?? [];
+    const uniqueNames: string[] = [];
+    const activeSchoolId = this.effectiveSchoolId;
+
+    if (activeSchoolId) {
+      for (const assignment of assignments) {
+        if (assignment.schoolId !== activeSchoolId) continue;
+        const name = this.getAssignmentSchoolName(assignment).trim();
+        if (name && !uniqueNames.includes(name)) {
+          uniqueNames.push(name);
+        }
+      }
+    }
+
+    for (const assignment of assignments) {
+      const name = this.getAssignmentSchoolName(assignment).trim();
+      if (name && !uniqueNames.includes(name)) {
+        uniqueNames.push(name);
+      }
+    }
+
+    return uniqueNames.length > 0 ? uniqueNames.join(', ') : '—';
+  }
+
+  /**
    * True when the signed-in administrator is allowed to edit/manage `target` (#94):
    * school admins cannot touch platform admins or users outside their school.
    */

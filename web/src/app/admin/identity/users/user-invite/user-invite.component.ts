@@ -118,8 +118,10 @@ export class UserInviteComponent implements OnInit {
   readonly isBulkRunning = signal<boolean>(false);
   readonly bulkProgress = signal<number>(0);
 
-  /** Rows that would be sent (no problem) and rows that cannot, shown above the preview. */
-  readonly bulkReadyCount = computed<number>(() => this.bulkRows().filter((row) => row.problem === null).length);
+  /** Rows that would be sent (no problem and not already created) and rows with issues, shown above the preview. */
+  readonly bulkReadyCount = computed<number>(
+    () => this.bulkRows().filter((row) => row.problem === null && row.status !== 'created').length
+  );
   readonly bulkProblemCount = computed<number>(() => this.bulkRows().filter((row) => row.problem !== null).length);
   readonly bulkDoneCount = computed<number>(
     () => this.bulkRows().filter((row) => row.status === 'created' || row.status === 'failed').length
@@ -178,12 +180,14 @@ export class UserInviteComponent implements OnInit {
     this.destroyRef.onDestroy(() => {
       this.destroyed = true;
     });
+    this.syncSelectControlStates();
 
     this.loadLookupsTrigger$
       .pipe(
         switchMap((schoolId) => {
           this.isLoading.set(true);
           this.isGroupsLoading.set(true);
+          this.syncSelectControlStates();
 
           const roles$ = this.userService.getAssignableRoles(schoolId).pipe(catchError(() => of([] as AssignableRoleOption[])));
           const groups$ = this.assignmentService.getGroups(schoolId).pipe(catchError(() => of([] as GroupOption[])));
@@ -203,6 +207,7 @@ export class UserInviteComponent implements OnInit {
         this.groups.set(groups);
         this.isLoading.set(false);
         this.isGroupsLoading.set(false);
+        this.syncSelectControlStates();
         this.revalidateBulkRows();
       });
 
@@ -210,6 +215,7 @@ export class UserInviteComponent implements OnInit {
       if (this.isPlatformRoleSelected() && this.form.controls.groupId.value) {
         this.form.controls.groupId.setValue('', { emitEvent: false });
       }
+      this.syncSelectControlStates();
     });
 
     this.form.valueChanges.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(() => {
@@ -227,7 +233,12 @@ export class UserInviteComponent implements OnInit {
         this.schoolSyncInitialized = true;
         return;
       }
-      if (!this.session.isPlatformAdmin() && activeId && activeId !== this.form.controls.schoolId.value) {
+      if (
+        !this.session.isPlatformAdmin() &&
+        activeId &&
+        activeId !== this.form.controls.schoolId.value &&
+        this.selectableSchools().some((s) => s.id === activeId)
+      ) {
         this.form.controls.schoolId.setValue(activeId, { emitEvent: false });
         this.form.controls.groupId.setValue('', { emitEvent: false });
         this.groups.set([]);
@@ -250,11 +261,13 @@ export class UserInviteComponent implements OnInit {
               this.loadRolesAndGroups(first);
             } else {
               this.isLoading.set(false);
+              this.syncSelectControlStates();
             }
           },
           error: (error) => {
             this.submitError.set(this.userService.extractErrorMessage(error, 'Failed to load the schools.'));
             this.isLoading.set(false);
+            this.syncSelectControlStates();
           }
         });
       return;
@@ -271,6 +284,7 @@ export class UserInviteComponent implements OnInit {
       this.loadRolesAndGroups(schoolId);
     } else {
       this.isLoading.set(false);
+      this.syncSelectControlStates();
     }
   }
 
@@ -280,6 +294,23 @@ export class UserInviteComponent implements OnInit {
     return role?.scope === 'platform';
   }
 
+  private syncSelectControlStates(): void {
+    const roleControl = this.form.controls.role;
+    if (this.isLoading()) {
+      if (roleControl.enabled) roleControl.disable({ emitEvent: false });
+    } else if (roleControl.disabled) {
+      roleControl.enable({ emitEvent: false });
+    }
+
+    const groupControl = this.form.controls.groupId;
+    const shouldDisableGroup = this.isGroupsLoading() || this.isPlatformRoleSelected();
+    if (shouldDisableGroup) {
+      if (groupControl.enabled) groupControl.disable({ emitEvent: false });
+    } else if (groupControl.disabled) {
+      groupControl.enable({ emitEvent: false });
+    }
+  }
+
   onSchoolChange(schoolId: string): void {
     this.form.controls.schoolId.setValue(schoolId, { emitEvent: false });
     // The group belongs to a school, so it is reset when the school moves.
@@ -287,6 +318,9 @@ export class UserInviteComponent implements OnInit {
     this.groups.set([]);
     if (schoolId) {
       this.loadRolesAndGroups(schoolId);
+    } else {
+      this.isGroupsLoading.set(false);
+      this.syncSelectControlStates();
     }
   }
 
@@ -452,6 +486,7 @@ export class UserInviteComponent implements OnInit {
     );
     this.form.markAsPristine();
     this.form.markAsUntouched();
+    this.syncSelectControlStates();
   }
 
   cancel(): void {
@@ -546,6 +581,9 @@ export class UserInviteComponent implements OnInit {
     for (let index = 0; index < rows.length; index++) {
       if (this.destroyed) break;
       const row = rows[index];
+      if (row.status === 'created') {
+        continue;
+      }
       if (row.problem !== null) {
         rows[index] = { ...row, status: 'skipped', message: row.problem };
         this.bulkRows.set([...rows]);

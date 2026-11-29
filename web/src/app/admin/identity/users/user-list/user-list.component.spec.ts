@@ -302,4 +302,35 @@ describe('UserListComponent', () => {
     fixture.detectChanges();
     expect(mockUserService.getUsers).toHaveBeenCalledWith(expect.objectContaining({ schoolId: 'school-b', page: 1 }));
   });
+
+  it('formats deduplicated school names with the active school prioritized first', () => {
+    expect(component.getUserSchoolNames({ ...mockUsers[0], assignments: [] })).toBe('—');
+
+    const multiSchoolUser: UserEntity = {
+      ...mockUsers[0],
+      id: 'multi-u',
+      assignments: [
+        { schoolId: 'school-a', schoolName: 'Alpha Academy', role: 'TEACHER', roleScope: 'school' },
+        { schoolId: 'school-a', schoolName: 'Alpha Academy', role: 'CONTENT_MANAGER', roleScope: 'school' },
+        { schoolId: 'school-b', schoolName: 'Beta High', role: 'STUDENT', roleScope: 'group' }
+      ]
+    };
+
+    session.setUser({
+      id: 'pa-1',
+      email: 'pa@wamdp.platform',
+      fullName: 'Platform Admin',
+      status: 'ACTIVE',
+      role: 'PLATFORM_ADMIN',
+      permissions: ['users:read'],
+      schoolIds: [],
+      isPlatformAdmin: true,
+      assignments: []
+    });
+    component.selectedSchoolId.set('');
+    expect(component.getUserSchoolNames(multiSchoolUser)).toBe('Alpha Academy, Beta High');
+
+    component.selectedSchoolId.set('school-b');
+    expect(component.getUserSchoolNames(multiSchoolUser)).toBe('Beta High, Alpha Academy');
+  });
 });

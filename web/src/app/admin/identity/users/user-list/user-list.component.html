@@ -292,8 +292,8 @@
                     </a>
                   </td>
                   @if (session.showSchoolColumn()) {
-                    <td class="text-nowrap school-column">
-                      {{ (u.assignments && u.assignments[0] && getAssignmentSchoolName(u.assignments[0])) || '—' }}
+                    <td class="text-nowrap school-column" [title]="getUserSchoolNames(u)">
+                      {{ getUserSchoolNames(u) }}
                     </td>
                   }
                   <td class="text-nowrap">
