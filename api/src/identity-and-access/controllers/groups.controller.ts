@@ -1,5 +1,7 @@
-import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, ParseUUIDPipe, Patch, Post, Query, Req } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiParam, ApiResponse, ApiTags } from '@nestjs/swagger';
+import type { Request } from 'express';
+import { auditContextFromRequest } from '../../audit/utils/audit-request-context.util.js';
 import { CurrentUser, RequirePermission } from '../../auth/decorators/auth.decorators.js';
 import type { AuthenticatedUser } from '../../auth/types/authenticated-user.js';
 import {
@@ -12,7 +14,6 @@ import {
 import {
   AddGroupMembersResultEntity,
   GroupDetailEntity,
-  GroupEntity,
   PaginatedGroupMembersEntity,
   PaginatedGroupsEntity,
 } from '../entities/index.js';
@@ -38,12 +39,16 @@ export class GroupsController {
       'Creates a class, department or team. The name is unique within the school, ignoring case. ' +
       'School admins can only create groups in their own schools.',
   })
-  @ApiResponse({ status: 201, description: 'The created group', type: GroupEntity })
+  @ApiResponse({ status: 201, description: 'The created group', type: GroupDetailEntity })
   @ApiResponse({ status: 400, description: 'Invalid body or deactivated school' })
   @ApiResponse({ status: 404, description: 'School not found' })
   @ApiResponse({ status: 409, description: 'A group with this name already exists in the school' })
-  async createGroup(@Body() dto: CreateGroupDto, @CurrentUser() actor: AuthenticatedUser): Promise<GroupEntity> {
-    return this.groupsService.createGroup(dto, actor);
+  async createGroup(
+    @Body() dto: CreateGroupDto,
+    @CurrentUser() actor: AuthenticatedUser,
+    @Req() req: Request,
+  ): Promise<GroupDetailEntity> {
+    return this.groupsService.createGroup(dto, actor, auditContextFromRequest(req));
   }
 
   @Get()
@@ -93,8 +98,9 @@ export class GroupsController {
     @Param('id', new ParseUUIDPipe()) id: string,
     @Body() dto: UpdateGroupDto,
     @CurrentUser() actor: AuthenticatedUser,
+    @Req() req: Request,
   ): Promise<GroupDetailEntity> {
-    return this.groupsService.updateGroup(id, dto, actor);
+    return this.groupsService.updateGroup(id, dto, actor, auditContextFromRequest(req));
   }
 
   @Get(':id/members')
@@ -131,8 +137,12 @@ export class GroupsController {
   @ApiResponse({ status: 204, description: 'Group deleted' })
   @ApiResponse({ status: 400, description: 'Invalid id or deactivated school' })
   @ApiResponse({ status: 404, description: 'Group not found or already deleted' })
-  async deleteGroup(@Param('id', new ParseUUIDPipe()) id: string, @CurrentUser() actor: AuthenticatedUser): Promise<void> {
-    await this.groupsService.deleteGroup(id, actor);
+  async deleteGroup(
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @CurrentUser() actor: AuthenticatedUser,
+    @Req() req: Request,
+  ): Promise<void> {
+    await this.groupsService.deleteGroup(id, actor, auditContextFromRequest(req));
   }
 
   @Post(':id/members')
@@ -152,8 +162,9 @@ export class GroupsController {
     @Param('id', new ParseUUIDPipe()) id: string,
     @Body() dto: AddGroupMembersDto,
     @CurrentUser() actor: AuthenticatedUser,
+    @Req() req: Request,
   ): Promise<AddGroupMembersResultEntity> {
-    return this.groupsService.addMembers(id, dto, actor);
+    return this.groupsService.addMembers(id, dto, actor, auditContextFromRequest(req));
   }
 
   @Delete(':id/members/:userId')
@@ -174,7 +185,8 @@ export class GroupsController {
     @Param('id', new ParseUUIDPipe()) id: string,
     @Param('userId', new ParseUUIDPipe()) userId: string,
     @CurrentUser() actor: AuthenticatedUser,
+    @Req() req: Request,
   ): Promise<void> {
-    await this.groupsService.removeMember(id, userId, actor);
+    await this.groupsService.removeMember(id, userId, actor, auditContextFromRequest(req));
   }
 }

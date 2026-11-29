@@ -72,6 +72,7 @@
   </div>
 }
 
+@if (!loadError()) {
 <div class="row">
   <div class="col-12">
     <div class="d-flex align-items-center justify-content-between mb-3 flex-wrap gap-2">
@@ -193,6 +194,7 @@
     </div>
   </div>
 </div>
+}
 
 <!-- Add-members picker: the users of the group's school who are not in it yet -->
 @if (isPickerOpen()) {
@@ -227,7 +229,11 @@
           </div>
         } @else if (candidates().length === 0) {
           <div class="text-center py-4 text-muted text-sm">
-            No user of this school is left to add. Everyone is already a member.
+            @if (candidateSearch().trim()) {
+              No matching users found for “{{ candidateSearch().trim() }}”.
+            } @else {
+              No user of this school is left to add. Everyone is already a member.
+            }
           </div>
         } @else {
           @for (user of candidates(); track user.id) {

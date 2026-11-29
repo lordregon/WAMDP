@@ -46,7 +46,7 @@ export const adminRoutes: Routes = [
       {
         // #54: creating a school is platform-only (`POST /schools` needs `schools:create`).
         path: 'schools/new',
-        canActivate: [portalPermissionGuard('schools:create')],
+        canActivate: [apiPermissionGuard('schools:create')],
         data: {
           sectionId: 'schools',
           title: 'New School',
@@ -60,7 +60,7 @@ export const adminRoutes: Routes = [
       {
         // #54: a school admin may edit their own school (`PATCH /schools/{id}` needs `schools:update`).
         path: 'schools/:id/edit',
-        canActivate: [portalPermissionGuard('schools:update')],
+        canActivate: [apiPermissionGuard('schools:update')],
         data: {
           sectionId: 'schools',
           title: 'Edit School',
@@ -80,7 +80,7 @@ export const adminRoutes: Routes = [
       {
         // #58: how a new person joins the application (needs users:invite).
         path: 'users/invite',
-        canActivate: [portalPermissionGuard('users:invite')],
+        canActivate: [apiPermissionGuard('users:invite')],
         data: {
           sectionId: 'users',
           title: 'Invite a User',
@@ -126,7 +126,7 @@ export const adminRoutes: Routes = [
           import('./identity/users/user-list/user-list.component').then((c) => c.UserListComponent)
       },
       {
-        // #54: groups (classes, departments, teams) with their rosters and creator.
+        // #56: groups (classes, departments, teams) with their rosters and creator.
         path: 'groups',
         canActivate: [portalPermissionGuard(PERMISSION_MENU_MAP['groups'])],
         data: {
@@ -141,7 +141,7 @@ export const adminRoutes: Routes = [
       },
       {
         path: 'groups/new',
-        canActivate: [portalPermissionGuard('groups:create')],
+        canActivate: [apiPermissionGuard('groups:create')],
         data: {
           sectionId: 'groups',
           title: 'New Group',
@@ -154,7 +154,7 @@ export const adminRoutes: Routes = [
       },
       {
         path: 'groups/:id/edit',
-        canActivate: [portalPermissionGuard('groups:update')],
+        canActivate: [apiPermissionGuard('groups:update')],
         data: {
           sectionId: 'groups',
           title: 'Edit Group',
@@ -167,7 +167,7 @@ export const adminRoutes: Routes = [
       },
       {
         path: 'groups/:id/members',
-        canActivate: [portalPermissionGuard(PERMISSION_MENU_MAP['groups'])],
+        canActivate: [apiPermissionGuard('groups:read')],
         data: {
           sectionId: 'groups',
           title: 'Group Members',

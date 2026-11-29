@@ -178,19 +178,26 @@ describe('IdentityAndAccessService - User Invitation (Issue #9)', () => {
       },
       userAssignment: {
         create: vi.fn().mockResolvedValue({}),
+        findFirst: vi.fn().mockResolvedValue(null),
         update: vi.fn().mockResolvedValue({}),
         updateMany: vi.fn().mockResolvedValue({ count: 0 }),
         count: vi.fn().mockResolvedValue(0),
         // The holders check uses findMany with `distinct: ['userId']` (#46 review).
         findMany: vi.fn().mockResolvedValue([]),
       },
+      group: {
+        findFirst: vi.fn().mockResolvedValue({ id: 'group-1', schoolId: 'school-1' }),
+      },
+      groupMember: {
+        create: vi.fn().mockResolvedValue({}),
+      },
       passwordSetupToken: {
         create: vi.fn().mockResolvedValue({}),
       },
       $transaction: vi.fn().mockImplementation(async (callback: any) => {
         const tx = {
-          // `updateRole` resolves and locks the role row in one statement (#45 review).
-          $queryRaw: vi.fn().mockResolvedValue([{ id: 'custom-id' }]),
+          // `updateRole` and the school writers resolve and lock their row in one statement.
+          $queryRaw: vi.fn().mockResolvedValue([{ id: 'custom-id', status: 'active' }]),
           user: {
             create: vi.fn().mockImplementation(({ data }: { data: any }) =>
               Promise.resolve({
@@ -206,6 +213,8 @@ describe('IdentityAndAccessService - User Invitation (Issue #9)', () => {
           school: mockPrisma.school,
           schoolDomain: mockPrisma.schoolDomain,
           userAssignment: mockPrisma.userAssignment,
+          group: mockPrisma.group,
+          groupMember: mockPrisma.groupMember,
           role: mockPrisma.role,
           rolePermission: mockPrisma.rolePermission,
           // `deleteRole` counts the `document_access` rules the cascade removes, inside the transaction.
@@ -264,6 +273,7 @@ describe('IdentityAndAccessService - User Invitation (Issue #9)', () => {
           category: 'identity_access',
           action: 'user_invited',
         }),
+        expect.anything(),
       );
     });
 
@@ -422,6 +432,39 @@ describe('IdentityAndAccessService - User Invitation (Issue #9)', () => {
           fakeContext,
         ),
       ).rejects.toBeInstanceOf(ForbiddenException);
+    });
+
+    it('creates groupMember alongside userAssignment when groupId is provided and rejects platform role with groupId or deactivated school', async () => {
+      await service.inviteUser(
+        { email: 'grouped@school1.edu', fullName: 'Grouped Student', schoolId: 'school-1', role: 'STUDENT', groupId: 'group-1' },
+        schoolAdmin,
+        fakeContext,
+      );
+      expect(mockPrisma.userAssignment.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({ schoolId: 'school-1', groupId: 'group-1' }),
+        }),
+      );
+      expect(mockPrisma.groupMember.create).toHaveBeenCalledWith({
+        data: { groupId: 'group-1', userId: expect.any(String) },
+      });
+
+      await expect(
+        service.inviteUser(
+          { email: 'pa-group@school1.edu', fullName: 'Bad', schoolId: 'school-1', role: 'PLATFORM_ADMIN', groupId: 'group-1' },
+          platformAdmin,
+          fakeContext,
+        ),
+      ).rejects.toBeInstanceOf(BadRequestException);
+
+      mockPrisma.school.findUnique.mockResolvedValueOnce({ id: 'school-1', status: 'deactivated' });
+      await expect(
+        service.inviteUser(
+          { email: 'deact@school1.edu', fullName: 'Deact', schoolId: 'school-1', role: 'STUDENT' },
+          platformAdmin,
+          fakeContext,
+        ),
+      ).rejects.toBeInstanceOf(BadRequestException);
     });
   });
 
@@ -904,6 +947,8 @@ describe('IdentityAndAccessService - User Invitation (Issue #9)', () => {
           id: 'custom-id',
           name: 'CUSTOM_TA',
           scope: 'school',
+          // #52: the delete audits the set the role granted.
+          rolePermissions: [{ permission: { code: 'documents:read' } }],
         });
         mockPrisma.userAssignment.findMany.mockResolvedValueOnce([]);
         mockPrisma.userAssignment.count.mockResolvedValueOnce(0);
@@ -1013,6 +1058,12 @@ describe('IdentityAndAccessService - User Invitation (Issue #9)', () => {
         ],
       });
       mockPrisma.role.findFirst.mockResolvedValueOnce(contentManagerRole);
+      mockPrisma.userAssignment.findFirst.mockResolvedValueOnce({
+        id: 'asg-1',
+        schoolId,
+        roleId: staffRole.id,
+        role: staffRole,
+      });
       mockPrisma.userAssignment.update.mockResolvedValueOnce({});
 
       const result = await service.grantDocumentManagement(staffUserId, schoolId, testSchoolAdmin, fakeContext);
@@ -1028,12 +1079,14 @@ describe('IdentityAndAccessService - User Invitation (Issue #9)', () => {
           action: 'permission_granted',
           details: expect.objectContaining({ permission: 'documents:manage', schoolId }),
         }),
+        expect.anything(),
       );
       expect(mockAudit.record).toHaveBeenCalledWith(
         expect.objectContaining({
           action: 'role_assigned',
           details: expect.objectContaining({ role: 'CONTENT_MANAGER', previousRole: 'STAFF' }),
         }),
+        expect.anything(),
       );
     });
 
@@ -1053,6 +1106,12 @@ describe('IdentityAndAccessService - User Invitation (Issue #9)', () => {
         ],
       });
       mockPrisma.role.findFirst.mockResolvedValueOnce(contentManagerRole);
+      mockPrisma.userAssignment.findFirst.mockResolvedValueOnce({
+        id: 'asg-2',
+        schoolId: otherSchoolId,
+        roleId: staffRole.id,
+        role: staffRole,
+      });
       mockPrisma.userAssignment.update.mockResolvedValueOnce({});
 
       const result = await service.grantDocumentManagement(staffUserId, otherSchoolId, platformAdmin, fakeContext);
@@ -1149,6 +1208,12 @@ describe('IdentityAndAccessService - User Invitation (Issue #9)', () => {
         ],
       });
       mockPrisma.role.findFirst.mockResolvedValueOnce(staffRole);
+      mockPrisma.userAssignment.findFirst.mockResolvedValueOnce({
+        id: 'asg-cm',
+        schoolId,
+        roleId: contentManagerRole.id,
+        role: contentManagerRole,
+      });
       mockPrisma.userAssignment.update.mockResolvedValueOnce({});
 
       const result = await service.revokeDocumentManagement(staffUserId, schoolId, testSchoolAdmin, fakeContext);
@@ -1162,6 +1227,7 @@ describe('IdentityAndAccessService - User Invitation (Issue #9)', () => {
           action: 'permission_revoked',
           details: expect.objectContaining({ permission: 'documents:manage', schoolId }),
         }),
+        expect.anything(),
       );
     });
 

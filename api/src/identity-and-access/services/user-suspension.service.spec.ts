@@ -7,7 +7,16 @@ import { IdentityAndAccessService } from './identity-and-access.service.js';
 /** Suspending (#41) and reactivating (#42) a user, and the legacy PATCH /identity/users/:id. */
 describe('IdentityAndAccessService - suspend (#41) and reactivate (#42) a user', () => {
   let service: IdentityAndAccessService;
-  let prisma: { user: { findUnique: ReturnType<typeof vi.fn>; update: ReturnType<typeof vi.fn> } };
+  let prisma: {
+    user: {
+      findUnique: ReturnType<typeof vi.fn>;
+      findUniqueOrThrow: ReturnType<typeof vi.fn>;
+      update: ReturnType<typeof vi.fn>;
+    };
+    $queryRaw: ReturnType<typeof vi.fn>;
+    $transaction: ReturnType<typeof vi.fn>;
+  };
+  let audit: { record: ReturnType<typeof vi.fn> };
   let sessions: { revokeAllForUser: ReturnType<typeof vi.fn> };
 
   const actorWith = (id: string, ...assignments: AuthRoleAssignment[]): AuthenticatedUser => ({
@@ -48,12 +57,22 @@ describe('IdentityAndAccessService - suspend (#41) and reactivate (#42) a user',
     assignments: assignments.map(([schoolId, scope]) => ({ schoolId, role: { scope } })),
   });
 
-  const givenUser = (row: ReturnType<typeof userRow> | null) => prisma.user.findUnique.mockResolvedValue(row);
+  const givenUser = (row: ReturnType<typeof userRow> | null) => {
+    prisma.user.findUnique.mockResolvedValue(row);
+    // The status change re-reads the row inside its transaction (locked), so it diffs against what it saw.
+    prisma.user.findUniqueOrThrow.mockResolvedValue(row);
+  };
 
   beforeEach(() => {
-    prisma = { user: { findUnique: vi.fn(), update: vi.fn() } };
+    prisma = {
+      user: { findUnique: vi.fn(), findUniqueOrThrow: vi.fn(), update: vi.fn() },
+      // The suspension/reactivation locks the user row before deciding, inside a transaction.
+      $queryRaw: vi.fn().mockResolvedValue([{ id: 'student-a', status: 'ACTIVE' }]),
+      $transaction: vi.fn(async (fn: (tx: unknown) => unknown) => fn(prisma)),
+    };
+    audit = { record: vi.fn().mockResolvedValue(undefined) };
     sessions = { revokeAllForUser: vi.fn().mockResolvedValue(2) };
-    service = new IdentityAndAccessService(prisma as never, {} as never, sessions as never, {} as never);
+    service = new IdentityAndAccessService(prisma as never, audit as never, sessions as never, {} as never);
   });
 
   describe('suspendUser', () => {

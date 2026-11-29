@@ -9,16 +9,20 @@
     >
       <h6 class="mb-2 f-w-400 text-muted">Total Users</h6>
       <h4 class="mb-3">
-        {{ totalUsers() }}
+        {{ hasActiveFilters() ? overallTotal() : totalUsers() }}
         <span class="badge bg-light-primary border border-primary">
           <i antIcon type="rise" theme="outline"></i>
           100%
         </span>
       </h4>
       <p class="mb-0 text-muted text-sm">
-        All registered
-        <span class="text-primary">accounts</span>
-        in system
+        @if (hasActiveFilters()) {
+          {{ totalUsers() }} matching current filters
+        } @else {
+          All registered
+          <span class="text-primary">accounts</span>
+          in system
+        }
       </p>
     </app-card>
   </div>
@@ -203,6 +207,13 @@
       </div>
     </div>
 
+    @if (errorMessage()) {
+      <div class="alert alert-danger d-flex align-items-center justify-content-between" role="alert">
+        <span>{{ errorMessage() }}</span>
+        <button type="button" class="btn btn-sm btn-outline-danger" (click)="loadUsers()">Retry</button>
+      </div>
+    }
+
     <div class="card tbl-card">
       <div class="table-responsive" [class.table-updating]="isUpdating()">
         @if (isUpdating()) {
@@ -260,6 +271,11 @@
               <tr>
                 <td [attr.colspan]="session.showSchoolColumn() ? 7 : 6" class="text-center py-5 text-muted">
                   No users found matching current filters.
+                  @if (hasActiveFilters()) {
+                    <button type="button" class="btn btn-link btn-sm p-0 align-baseline" (click)="resetFilters()">
+                      Reset filters
+                    </button>
+                  }
                 </td>
               </tr>
             } @else {
@@ -276,8 +292,8 @@
                     </a>
                   </td>
                   @if (session.showSchoolColumn()) {
-                    <td class="text-nowrap school-column">
-                      {{ (u.assignments && u.assignments[0] && getAssignmentSchoolName(u.assignments[0])) || '—' }}
+                    <td class="text-nowrap school-column" [title]="getUserSchoolNames(u)">
+                      {{ getUserSchoolNames(u) }}
                     </td>
                   }
                   <td class="text-nowrap">
@@ -289,7 +305,7 @@
                   <td class="text-nowrap">{{ u.authProvider | uppercase }}</td>
                   <td class="text-nowrap">{{ u.createdAt | date:'mediumDate' }}</td>
                   <td class="text-end text-nowrap pe-4">
-                    @if (canTouchUser(u)) {
+                    @if (canEditUser(u) || canChangeUserStatus(u)) {
                       <div class="d-inline-block" ngbDropdown container="body" placement="bottom-end">
                         <button
                           type="button"
@@ -301,7 +317,7 @@
                           <i class="ti ti-dots-vertical f-18"></i>
                         </button>
                         <div class="dropdown-menu dropdown-menu-end shadow" ngbDropdownMenu>
-                          @if (session.hasPermission('users:update')) {
+                          @if (canEditUser(u)) {
                             <a
                               [routerLink]="['/admin/users', u.id]"
                               class="dropdown-item"

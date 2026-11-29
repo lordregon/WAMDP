@@ -429,5 +429,184 @@ describe('UserInviteComponent (#58)', () => {
       expect(component.bulkRows()).toEqual([]);
       expect(component.bulkProgress()).toBe(0);
     });
+
+    it('flags duplicate emails, oversized values, and platform-role + group combinations in bulk', () => {
+      component.setBulkFormat('json');
+      component.onBulkTextChange(
+        JSON.stringify([
+          { email: 'dup@demo-a.edu', fullName: 'First User' },
+          { email: 'dup@demo-a.edu', fullName: 'Duplicate User' },
+          { email: 'long@demo-a.edu', fullName: 'x'.repeat(101) }
+        ])
+      );
+      component.parseBulk();
+
+      const rows = component.bulkRows();
+      expect(rows[0].problem).toBeNull();
+      expect(rows[1].problem).toContain('appears twice');
+      expect(rows[2].problem).toContain('100 characters');
+    });
+  });
+
+  describe('hardening & multi-school permissions (#58)', () => {
+    it('rejects whitespace-only fullName, normalises padded email on submit, and clears group for platform roles', async () => {
+      await setup(asPlatformAdmin);
+
+      component.form.patchValue({ email: '  New@Demo-A.EDU ', fullName: '   ' });
+      component.submit();
+      expect(mockUsers.inviteUser).not.toHaveBeenCalled();
+      expect(component.fieldError('fullName')).toBe('The full name is required.');
+
+      component.form.patchValue({ fullName: 'Admin User', role: 'SCHOOL_ADMIN', groupId: 'group-1' });
+      component.form.patchValue({ role: 'PLATFORM_ADMIN' });
+      expect(component.form.controls.groupId.value).toBe('');
+
+      component.form.patchValue({ email: '  PA@Demo-A.EDU ', fullName: 'PA User' });
+      component.submit();
+      expect(mockUsers.inviteUser).toHaveBeenCalledWith(
+        expect.objectContaining({
+          email: 'pa@demo-a.edu',
+          fullName: 'PA User',
+          role: 'PLATFORM_ADMIN'
+        })
+      );
+      expect(mockUsers.inviteUser.mock.calls[0][0].groupId).toBeUndefined();
+    });
+
+    it('excludes deactivated schools for platform admin', async () => {
+      await setup(asPlatformAdmin);
+      mockUsers.getSchools.mockReturnValueOnce(
+        of([
+          { id: 's-deact', name: 'Deactivated Campus', status: 'deactivated' },
+          { id: 's-active', name: 'Active Campus', status: 'active' }
+        ])
+      );
+      component.ngOnInit();
+      expect(component.selectableSchools().map((s) => s.id)).toEqual(['s-active']);
+    });
+
+    it('lets multi-school inviters choose among active schools granting users:invite', async () => {
+      await setup((s) =>
+        s.setUser({
+          id: 'multi-sa',
+          email: 'multi@school.edu',
+          fullName: 'Multi Admin',
+          status: 'ACTIVE',
+          role: 'SCHOOL_ADMIN',
+          permissions: ['users:read', 'users:invite'],
+          schoolIds: ['school-a', 'school-b'],
+          schools: [
+            { id: 'school-a', name: 'Demo School A', status: 'active' },
+            { id: 'school-b', name: 'Demo School B', status: 'active' },
+            { id: 'school-c', name: 'Read Only C', status: 'active' }
+          ],
+          isPlatformAdmin: false,
+          assignments: [
+            {
+              role: 'SCHOOL_ADMIN',
+              scope: 'school',
+              schoolId: 'school-a',
+              schoolName: 'Demo School A',
+              groupId: null,
+              permissions: ['users:read', 'users:invite']
+            },
+            {
+              role: 'SCHOOL_ADMIN',
+              scope: 'school',
+              schoolId: 'school-b',
+              schoolName: 'Demo School B',
+              groupId: null,
+              permissions: ['users:read', 'users:invite']
+            },
+            {
+              role: 'VIEWER',
+              scope: 'school',
+              schoolId: 'school-c',
+              schoolName: 'Read Only C',
+              groupId: null,
+              permissions: ['users:read']
+            }
+          ]
+        })
+      );
+
+      expect(component.canPickSchool()).toBe(true);
+      expect(component.selectableSchools().map((s) => s.id)).toEqual(['school-a', 'school-b']);
+      expect(component.canInvite()).toBe(true);
+
+      session.selectSchool('school-c');
+      fixture.detectChanges();
+      expect(component.form.controls.schoolId.value).toBe('school-a');
+
+      session.selectSchool('school-b');
+      fixture.detectChanges();
+      expect(component.form.controls.schoolId.value).toBe('school-b');
+    });
+
+    it('manages role and groupId reactive disabled control states cleanly', async () => {
+      await setup(asPlatformAdmin);
+
+      expect(component.form.controls.role.enabled).toBe(true);
+      expect(component.form.controls.role.value).toBe('STUDENT');
+      expect(component.form.controls.groupId.enabled).toBe(true);
+
+      component.form.controls.groupId.setValue('group-1');
+      component.form.controls.role.setValue('PLATFORM_ADMIN');
+      expect(component.form.controls.groupId.value).toBe('');
+      expect(component.form.controls.groupId.disabled).toBe(true);
+
+      component.form.controls.role.setValue('STUDENT');
+      expect(component.form.controls.groupId.enabled).toBe(true);
+    });
+
+    it('does not re-submit rows already marked created when retrying bulk invitations', async () => {
+      await setup(asSchoolAdmin);
+      component.onBulkTextChange(
+        'email,fullName\nfirst@demo-a.edu,First User\nsecond@demo-a.edu,Second User\n'
+      );
+      component.parseBulk();
+      expect(component.bulkReadyCount()).toBe(2);
+
+      mockUsers.inviteUser.mockClear();
+      mockUsers.inviteUser
+        .mockReturnValueOnce(
+          of({
+            id: 'user-1',
+            email: 'first@demo-a.edu',
+            fullName: 'First User',
+            authProvider: 'google',
+            status: 'INVITED',
+            createdAt: '2026-11-28T10:00:00.000Z',
+            updatedAt: '2026-11-28T10:00:00.000Z'
+          })
+        )
+        .mockReturnValueOnce(throwError(() => ({ status: 400 })));
+
+      await component.runBulk();
+      expect(component.bulkRows()[0].status).toBe('created');
+      expect(component.bulkRows()[1].status).toBe('failed');
+      expect(component.bulkReadyCount()).toBe(1);
+
+      mockUsers.inviteUser.mockClear();
+      mockUsers.inviteUser.mockReturnValueOnce(
+        of({
+          id: 'user-2',
+          email: 'second@demo-a.edu',
+          fullName: 'Second User',
+          authProvider: 'google',
+          status: 'INVITED',
+          createdAt: '2026-11-28T10:00:00.000Z',
+          updatedAt: '2026-11-28T10:00:00.000Z'
+        })
+      );
+
+      await component.runBulk();
+      expect(mockUsers.inviteUser).toHaveBeenCalledTimes(1);
+      expect(mockUsers.inviteUser).toHaveBeenCalledWith(
+        expect.objectContaining({ email: 'second@demo-a.edu' })
+      );
+      expect(component.bulkRows().every((r) => r.status === 'created')).toBe(true);
+      expect(component.bulkReadyCount()).toBe(0);
+    });
   });
 });

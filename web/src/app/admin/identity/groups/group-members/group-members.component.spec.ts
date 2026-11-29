@@ -1,18 +1,19 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/router';
-import { of, throwError } from 'rxjs';
+import { ActivatedRoute, convertToParamMap, ParamMap, provideRouter } from '@angular/router';
+import { BehaviorSubject, of, throwError } from 'rxjs';
 import { PortalSessionService } from '../../services/portal-session.service';
 import { UserManagementService } from '../../users/services/user-management.service';
 import { GroupEntity, PaginatedGroupMembers } from '../models/group.model';
 import { GroupManagementService } from '../services/group-management.service';
 import { GroupMembersComponent } from './group-members.component';
 
-describe('GroupMembersComponent (#54)', () => {
+describe('GroupMembersComponent (#56)', () => {
   let fixture: ComponentFixture<GroupMembersComponent>;
   let component: GroupMembersComponent;
   let mockGroups: any;
   let mockUsers: any;
   let session: PortalSessionService;
+  let paramMap$: BehaviorSubject<ParamMap>;
 
   const group: GroupEntity = {
     id: 'group-1',
@@ -40,6 +41,7 @@ describe('GroupMembersComponent (#54)', () => {
 
   const setup = async (routeId = 'group-1') => {
     localStorage.clear();
+    paramMap$ = new BehaviorSubject<ParamMap>(convertToParamMap(routeId ? { id: routeId } : {}));
     mockGroups = {
       getGroup: vi.fn().mockReturnValue(of(group)),
       getMembers: vi.fn().mockReturnValue(of(members)),
@@ -69,7 +71,15 @@ describe('GroupMembersComponent (#54)', () => {
         PortalSessionService,
         { provide: GroupManagementService, useValue: mockGroups },
         { provide: UserManagementService, useValue: mockUsers },
-        { provide: ActivatedRoute, useValue: { snapshot: { paramMap: convertToParamMap({ id: routeId }) } } }
+        {
+          provide: ActivatedRoute,
+          useValue: {
+            paramMap: paramMap$.asObservable(),
+            get snapshot() {
+              return { paramMap: paramMap$.value };
+            }
+          }
+        }
       ]
     }).compileComponents();
 
@@ -199,5 +209,76 @@ describe('GroupMembersComponent (#54)', () => {
 
     expect(component.canManageMembers()).toBe(false);
     expect(component.canPickUsers()).toBe(false);
+  });
+
+  it('requests candidates with excludeGroupId, enforces per-school permissions, clamps past-end pages, and handles paramMap switches', async () => {
+    await setup();
+    asManager();
+    fixture.detectChanges();
+
+    component.openPicker();
+    expect(mockUsers.getUsers).toHaveBeenCalledWith(
+      expect.objectContaining({ schoolId: 'school-1', excludeGroupId: 'group-1' })
+    );
+
+    session.setUser({
+      id: 'multi-sa',
+      email: 'multi@school.edu',
+      fullName: 'Multi SA',
+      status: 'ACTIVE',
+      role: 'SCHOOL_ADMIN',
+      permissions: ['groups:read', 'groups:update', 'groups:manage_members', 'users:read'],
+      schoolIds: ['school-1', 'school-2'],
+      schools: [
+        { id: 'school-1', name: 'School 1', status: 'active' },
+        { id: 'school-2', name: 'School 2', status: 'active' }
+      ],
+      isPlatformAdmin: false,
+      assignments: [
+        {
+          role: 'CONTENT_MANAGER',
+          scope: 'school',
+          schoolId: 'school-1',
+          schoolName: 'School 1',
+          groupId: null,
+          permissions: ['groups:read']
+        },
+        {
+          role: 'SCHOOL_ADMIN',
+          scope: 'school',
+          schoolId: 'school-2',
+          schoolName: 'School 2',
+          groupId: null,
+          permissions: ['groups:read', 'groups:update', 'groups:manage_members', 'users:read']
+        }
+      ]
+    });
+    fixture.detectChanges();
+    expect(component.canManageMembers()).toBe(false);
+    expect(component.canEdit()).toBe(false);
+    expect(component.canPickUsers()).toBe(false);
+
+    mockGroups.getMembers.mockClear();
+    mockGroups.getMembers
+      .mockReturnValueOnce(of({ data: [], total: 15, page: 4, limit: 10, totalPages: 2, addedLast30Days: 0 }))
+      .mockReturnValueOnce(of({ data: members.data, total: 15, page: 2, limit: 10, totalPages: 2, addedLast30Days: 0 }));
+    component.currentPage.set(4);
+    component.loadMembers();
+    expect(component.currentPage()).toBe(2);
+    expect(mockGroups.getMembers).toHaveBeenCalledTimes(2);
+
+    mockGroups.getGroup.mockReturnValueOnce(of({ ...group, id: 'group-2', schoolId: 'school-2', name: 'Class S2' }));
+    paramMap$.next(convertToParamMap({ id: 'group-2' }));
+    fixture.detectChanges();
+    expect(component.groupId()).toBe('group-2');
+    expect(component.canManageMembers()).toBe(true);
+    expect(component.isPickerOpen()).toBe(false);
+  });
+
+  it('clears candidate search when reopening the user picker', () => {
+    component.candidateSearch.set('stale query');
+    component.openPicker();
+    expect(component.isPickerOpen()).toBe(true);
+    expect(component.candidateSearch()).toBe('');
   });
 });

@@ -125,6 +125,21 @@ export class AssignmentsService {
               update: {},
             });
           }
+          await this.audit.record(
+            AuditEvents.roleAssigned(
+              {
+                userId: target.id,
+                email: target.email,
+                schoolId: school.id,
+                groupId: group?.id ?? null,
+                role: role.name,
+                previousRole: null,
+                assignedBy: { userId: actor.id, role: actor.role, schoolId: actor.schoolId },
+              },
+              auditContext,
+            ),
+            tx,
+          );
           return assignment;
         });
       } catch (error) {
@@ -136,21 +151,6 @@ export class AssignmentsService {
         throw error;
       }
     })();
-
-    await this.audit.record(
-      AuditEvents.roleAssigned(
-        {
-          userId: target.id,
-          email: target.email,
-          schoolId: school.id,
-          groupId: group?.id ?? null,
-          role: role.name,
-          previousRole: null,
-          assignedBy: { userId: actor.id, role: actor.role, schoolId: actor.schoolId },
-        },
-        auditContext,
-      ),
-    );
 
     return new AssignmentEntity({
       id: created.id,
@@ -295,7 +295,24 @@ export class AssignmentsService {
               });
             }
           }
-          return { changed: true as const, updatedAt: updated.updatedAt, previous: current };
+          await this.audit.record(
+            AuditEvents.assignmentUpdated(
+              {
+                assignmentId: assignment.id,
+                userId: user.id,
+                email: user.email,
+                schoolId: school.id,
+                role: role.name,
+                previousRole: current.role.name,
+                groupId,
+                previousGroupId: current.groupId,
+                updatedBy: { userId: actor.id, role: actor.role, schoolId: actor.schoolId },
+              },
+              auditContext,
+            ),
+            tx,
+          );
+          return { changed: true as const, updatedAt: updated.updatedAt };
         });
       } catch (error) {
         if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2003') {
@@ -304,25 +321,6 @@ export class AssignmentsService {
         throw error;
       }
     })();
-
-    if (result.changed) {
-      await this.audit.record(
-        AuditEvents.assignmentUpdated(
-          {
-            assignmentId: assignment.id,
-            userId: user.id,
-            email: user.email,
-            schoolId: school.id,
-            role: role.name,
-            previousRole: result.previous.role.name,
-            groupId,
-            previousGroupId: result.previous.groupId,
-            updatedBy: { userId: actor.id, role: actor.role, schoolId: actor.schoolId },
-          },
-          auditContext,
-        ),
-      );
-    }
 
     return toEntity(group, result.updatedAt);
   }
@@ -366,7 +364,7 @@ export class AssignmentsService {
     assertCanGrantRole(actor, assignment.role, school.id);
     this.assertCanActOnUser(actor, user.assignments, school.id);
 
-    const removed = await this.prisma.$transaction(async (tx) => {
+    await this.prisma.$transaction(async (tx) => {
       // School row first: every removal in this school waits here, so two removals cannot both see the other
       // admin as still there. Then the user row, the lock POST and PATCH take (always school → user, no deadlock).
       await tx.$queryRaw`SELECT id FROM schools WHERE id = ${school.id} FOR UPDATE`;
@@ -390,23 +388,22 @@ export class AssignmentsService {
       if (stillInSchool === 0) {
         await tx.groupMember.deleteMany({ where: { userId: user.id, group: { schoolId: school.id } } });
       }
-      return current;
+      await this.audit.record(
+        AuditEvents.assignmentRemoved(
+          {
+            assignmentId: id,
+            userId: user.id,
+            email: user.email,
+            schoolId: school.id,
+            role: current.role.name,
+            groupId: current.groupId,
+            removedBy: { userId: actor.id, role: actor.role, schoolId: actor.schoolId },
+          },
+          auditContext,
+        ),
+        tx,
+      );
     });
-
-    await this.audit.record(
-      AuditEvents.assignmentRemoved(
-        {
-          assignmentId: id,
-          userId: user.id,
-          email: user.email,
-          schoolId: school.id,
-          role: removed.role.name,
-          groupId: removed.groupId,
-          removedBy: { userId: actor.id, role: actor.role, schoolId: actor.schoolId },
-        },
-        auditContext,
-      ),
-    );
   }
 
   /**

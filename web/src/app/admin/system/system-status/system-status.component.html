@@ -170,7 +170,15 @@
               <span class="text-sm">{{ snapshot.server.memory.heapUsedMb }} / {{ snapshot.server.memory.heapTotalMb }} MB</span>
             </div>
             <div class="progress" style="height: 6px;">
-              <div class="progress-bar" role="progressbar" [style.width.%]="heapShare()"></div>
+              <div
+                class="progress-bar"
+                role="progressbar"
+                aria-label="API heap memory utilization"
+                aria-valuemin="0"
+                aria-valuemax="100"
+                [attr.aria-valuenow]="heapShare()"
+                [style.width.%]="heapShare()"
+              ></div>
             </div>
             <div class="text-muted text-sm mt-1">RSS {{ formatMb(snapshot.server.memory.rssMb) }} · external {{ formatMb(snapshot.server.memory.externalMb) }}</div>
           </div>
@@ -183,7 +191,15 @@
               </span>
             </div>
             <div class="progress" style="height: 6px;">
-              <div class="progress-bar bg-info" role="progressbar" [style.width.%]="connectionShare()"></div>
+              <div
+                class="progress-bar bg-info"
+                role="progressbar"
+                aria-label="Database connections utilization"
+                aria-valuemin="0"
+                aria-valuemax="100"
+                [attr.aria-valuenow]="connectionShare()"
+                [style.width.%]="connectionShare()"
+              ></div>
             </div>
             <div class="text-muted text-sm mt-1">
               {{ formatNumber(snapshot.database.threadsRunning) }} running

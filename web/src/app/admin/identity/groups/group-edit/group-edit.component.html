@@ -31,7 +31,13 @@
       Loading the group...
     </div>
   </div>
-} @else {
+} @else if (!loadError()) {
+  @if (isEditMode() && !canSave()) {
+    <div class="alert alert-warning" role="alert">
+      <i class="ti ti-lock me-1"></i>
+      You do not have permission to edit this group (`groups:update` is required in this school).
+    </div>
+  }
   <div class="row">
     <div class="col-12 col-xl-7">
       <div class="card">
@@ -77,7 +83,10 @@
               <div class="mb-3">
                 <label class="form-label" for="group-school">School <span class="text-danger">*</span></label>
                 <select id="group-school" class="form-select" [class.is-invalid]="fieldError('schoolId')" formControlName="schoolId">
-                  @for (school of schools(); track school.id) {
+                  @if (selectableSchools().length === 0) {
+                    <option value="">No active schools available</option>
+                  }
+                  @for (school of selectableSchools(); track school.id) {
                     <option [value]="school.id">{{ school.name }}</option>
                   }
                 </select>
@@ -100,7 +109,7 @@
             }
 
             <div class="d-flex align-items-center gap-2">
-              <button type="submit" class="btn btn-primary" [disabled]="isSaving()">
+              <button type="submit" class="btn btn-primary" [disabled]="isSaving() || !canSave()">
                 @if (isSaving()) {
                   <span class="spinner-border spinner-border-sm me-1" role="status"></span>
                 }

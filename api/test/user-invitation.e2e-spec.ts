@@ -582,11 +582,49 @@ describe('User Invitation E2E (Issue #9)', () => {
       });
       expect(assignment?.groupId).toBe(groupAId);
 
+      // The invited user also gets a group_members row so GET /groups/:id/members and memberCount reflect them.
+      const member = await prisma.groupMember.findUnique({
+        where: { groupId_userId: { groupId: groupAId, userId: res.body.id } },
+      });
+      expect(member).toBeDefined();
+
       // The audit row names the group, so the trail says which group the invitation added the user to.
       const audit = await prisma.auditEvent.findFirst({
         where: { action: 'user_invited', entityId: res.body.id },
       });
       expect((audit?.details as { groupId?: string } | null)?.groupId).toBe(groupAId);
+    });
+
+    it('refuses assigning a platform role together with a school group (400)', async () => {
+      const email = `invite-platform-group-${stamp}@school-a-${stamp}.edu`;
+      await request(app.getHttpServer())
+        .post('/identity/users/invite')
+        .set('Authorization', `Bearer ${platformAdminToken}`)
+        .send({ email, fullName: 'Platform With Group', schoolId: schoolAId, role: 'PLATFORM_ADMIN', groupId: groupAId })
+        .expect(400);
+
+      expect(await prisma.user.findUnique({ where: { email } })).toBeNull();
+    });
+
+    it('refuses inviting into a deactivated school (400) and whitespace-only fullName (400)', async () => {
+      const deactSchool = await prisma.school.create({
+        data: { name: `Invite E2E Deactivated ${stamp}`, status: 'deactivated' },
+      });
+      try {
+        await request(app.getHttpServer())
+          .post('/identity/users/invite')
+          .set('Authorization', `Bearer ${platformAdminToken}`)
+          .send({ email: `deact-${stamp}@school-a-${stamp}.edu`, fullName: 'User', schoolId: deactSchool.id })
+          .expect(400);
+
+        await request(app.getHttpServer())
+          .post('/identity/users/invite')
+          .set('Authorization', `Bearer ${platformAdminToken}`)
+          .send({ email: `blank-${stamp}@school-a-${stamp}.edu`, fullName: '   ', schoolId: schoolAId })
+          .expect(400);
+      } finally {
+        await prisma.school.delete({ where: { id: deactSchool.id } });
+      }
     });
 
     it("refuses a group of another school with 400, creating nothing", async () => {

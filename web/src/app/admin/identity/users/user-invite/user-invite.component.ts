@@ -1,9 +1,12 @@
 import { CommonModule } from '@angular/common';
-import { Component, OnInit, computed, inject, signal } from '@angular/core';
+import { Component, DestroyRef, OnInit, computed, effect, inject, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
 import { GoeyToastService } from 'goey-toast-angular';
-import { firstValueFrom } from 'rxjs';
+import { EMPTY, Subject, catchError, firstValueFrom, forkJoin, of, switchMap } from 'rxjs';
+import { sessionGrantsInSchool } from '../../../documents/shared/api-permissions.util';
+import { notBlank, trimmedMaxLength } from '../../../documents/shared/form-validators';
 import { AssignmentService } from '../../assignments/services/assignment.service';
 import { GroupOption } from '../../assignments/models/assignment.model';
 import { PortalSessionService } from '../../services/portal-session.service';
@@ -83,7 +86,12 @@ export class UserInviteComponent implements OnInit {
   private readonly userService = inject(UserManagementService);
   private readonly assignmentService = inject(AssignmentService);
   private readonly toast = inject(GoeyToastService);
+  private readonly destroyRef = inject(DestroyRef);
   readonly session = inject(PortalSessionService);
+
+  private readonly loadLookupsTrigger$ = new Subject<string>();
+  private schoolSyncInitialized = false;
+  private destroyed = false;
 
   readonly isLoading = signal<boolean>(true);
   readonly isSaving = signal<boolean>(false);
@@ -110,112 +118,241 @@ export class UserInviteComponent implements OnInit {
   readonly isBulkRunning = signal<boolean>(false);
   readonly bulkProgress = signal<number>(0);
 
-  /** Rows that would be sent (no problem) and rows that cannot, shown above the preview. */
-  readonly bulkReadyCount = computed<number>(() => this.bulkRows().filter((row) => row.problem === null).length);
+  /** Rows that would be sent (no problem and not already created) and rows with issues, shown above the preview. */
+  readonly bulkReadyCount = computed<number>(
+    () => this.bulkRows().filter((row) => row.problem === null && row.status !== 'created').length
+  );
   readonly bulkProblemCount = computed<number>(() => this.bulkRows().filter((row) => row.problem !== null).length);
   readonly bulkDoneCount = computed<number>(
     () => this.bulkRows().filter((row) => row.status === 'created' || row.status === 'failed').length
   );
 
   readonly form = this.fb.nonNullable.group({
-    fullName: ['', [Validators.required, Validators.maxLength(100)]],
+    fullName: ['', [notBlank, trimmedMaxLength(100)]],
     email: ['', [Validators.required, Validators.email, Validators.maxLength(254)]],
     schoolId: ['', [Validators.required]],
     role: ['STUDENT', [Validators.required]],
     groupId: ['']
   });
 
-  /** Only a platform admin chooses the school; a school admin invites into their own. */
-  readonly canPickSchool = computed<boolean>(() => this.session.isPlatformAdmin());
-
-  /** The school a school admin is pinned to, shown instead of the select. */
-  readonly fixedSchoolName = computed<string>(() => this.session.activeSchoolName() ?? '');
-
-  ngOnInit(): void {
-    if (this.canPickSchool()) {
-      this.userService.getSchools().subscribe({
-        next: (schools) => {
-          this.schools.set(schools);
-          const first = schools[0]?.id ?? '';
-          this.form.controls.schoolId.setValue(first);
-          if (first) this.loadRolesAndGroups(first);
-          this.isLoading.set(false);
-        },
-        error: (error) => {
-          this.submitError.set(this.userService.extractErrorMessage(error, 'Failed to load the schools.'));
-          this.isLoading.set(false);
-        }
-      });
-      return;
+  /** Active schools eligible for invitations (deactivated schools never accept new invitations). */
+  readonly selectableSchools = computed<SchoolSummaryOption[]>(() => {
+    if (this.session.isPlatformAdmin()) {
+      return this.schools().filter((s) => s.status !== 'deactivated');
     }
+    return this.session
+      .schools()
+      .filter(
+        (s) =>
+          s.status !== 'deactivated' &&
+          (!this.session.user() || sessionGrantsInSchool(this.session, s.id, 'users:invite'))
+      )
+      .map((s) => ({ id: s.id, name: s.name, status: s.status ?? undefined }));
+  });
 
-    const schoolId = this.session.activeSchoolId() ?? '';
-    this.form.controls.schoolId.setValue(schoolId);
-    if (schoolId) {
-      this.loadRolesAndGroups(schoolId);
-    } else {
-      this.isLoading.set(false);
+  /** Platform admins or multi-school inviters choose the target school; single-school admins are pinned. */
+  readonly canPickSchool = computed<boolean>(
+    () => this.session.isPlatformAdmin() || this.selectableSchools().length > 1
+  );
+
+  /** The school a single-school admin is pinned to, shown instead of the select. */
+  readonly fixedSchoolName = computed<string>(() => {
+    const onlySchool = this.selectableSchools()[0];
+    return onlySchool?.name ?? this.session.activeSchoolName() ?? '';
+  });
+
+  /** True when the signed-in admin holds `users:invite` for the selected/active school. */
+  readonly canInvite = computed<boolean>(() => {
+    if (!this.session.user()) {
+      return this.session.hasPermission('users:invite');
     }
-  }
+    if (this.session.isPlatformAdmin()) {
+      return this.session.hasPermission('users:invite');
+    }
+    const targetSchool =
+      this.form.controls.schoolId.value ||
+      this.selectableSchools()[0]?.id ||
+      this.session.activeSchoolId();
+    return sessionGrantsInSchool(this.session, targetSchool, 'users:invite');
+  });
 
-  onSchoolChange(schoolId: string): void {
-    this.form.controls.schoolId.setValue(schoolId);
-    // The group belongs to a school, so it is reset when the school moves.
-    this.form.controls.groupId.setValue('');
-    this.groups.set([]);
-    if (schoolId) this.loadRolesAndGroups(schoolId);
-  }
+  constructor() {
+    this.destroyRef.onDestroy(() => {
+      this.destroyed = true;
+    });
+    this.syncSelectControlStates();
 
-  /** Roles and groups both depend on the school: load them together, keep the first role selected. */
-  loadRolesAndGroups(schoolId: string): void {
-    this.isLoading.set(true);
-    this.userService.getAssignableRoles(schoolId).subscribe({
-      next: (roles) => {
+    this.loadLookupsTrigger$
+      .pipe(
+        switchMap((schoolId) => {
+          this.isLoading.set(true);
+          this.isGroupsLoading.set(true);
+          this.syncSelectControlStates();
+
+          const roles$ = this.userService.getAssignableRoles(schoolId).pipe(catchError(() => of([] as AssignableRoleOption[])));
+          const groups$ = this.assignmentService.getGroups(schoolId).pipe(catchError(() => of([] as GroupOption[])));
+
+          return forkJoin({ roles: roles$, groups: groups$ });
+        }),
+        takeUntilDestroyed(this.destroyRef)
+      )
+      .subscribe(({ roles, groups }) => {
         // A school admin never sees a platform-scoped role: the API refuses it, so do not offer it.
         const usable = this.session.isPlatformAdmin() ? roles : roles.filter((role) => role.scope !== 'platform');
         this.assignableRoles.set(usable);
         const current = this.form.controls.role.value;
         if (!usable.some((role) => role.name === current)) {
-          this.form.controls.role.setValue(usable[0]?.name ?? 'STUDENT');
+          this.form.controls.role.setValue(usable[0]?.name ?? 'STUDENT', { emitEvent: false });
         }
+        this.groups.set(groups);
         this.isLoading.set(false);
+        this.isGroupsLoading.set(false);
+        this.syncSelectControlStates();
         this.revalidateBulkRows();
-      },
-      error: () => {
-        this.assignableRoles.set([]);
-        this.isLoading.set(false);
+      });
+
+    this.form.controls.role.valueChanges.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(() => {
+      if (this.isPlatformRoleSelected() && this.form.controls.groupId.value) {
+        this.form.controls.groupId.setValue('', { emitEvent: false });
+      }
+      this.syncSelectControlStates();
+    });
+
+    this.form.valueChanges.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(() => {
+      if (this.submitError()) {
+        this.submitError.set('');
+      }
+      if (this.emailError()) {
+        this.emailError.set('');
       }
     });
 
-    this.isGroupsLoading.set(true);
-    this.assignmentService.getGroups(schoolId).subscribe({
-      next: (groups) => {
-        this.groups.set(groups);
-        this.isGroupsLoading.set(false);
-        this.revalidateBulkRows();
-      },
-      error: () => {
+    effect(() => {
+      const activeId = this.session.activeSchoolId();
+      if (!this.schoolSyncInitialized) {
+        this.schoolSyncInitialized = true;
+        return;
+      }
+      if (
+        !this.session.isPlatformAdmin() &&
+        activeId &&
+        activeId !== this.form.controls.schoolId.value &&
+        this.selectableSchools().some((s) => s.id === activeId)
+      ) {
+        this.form.controls.schoolId.setValue(activeId, { emitEvent: false });
+        this.form.controls.groupId.setValue('', { emitEvent: false });
         this.groups.set([]);
-        this.isGroupsLoading.set(false);
+        this.loadRolesAndGroups(activeId);
       }
     });
+  }
+
+  ngOnInit(): void {
+    if (this.session.isPlatformAdmin()) {
+      this.userService
+        .getSchools()
+        .pipe(takeUntilDestroyed(this.destroyRef))
+        .subscribe({
+          next: (schools) => {
+            this.schools.set(schools);
+            const first = this.selectableSchools()[0]?.id ?? '';
+            this.form.controls.schoolId.setValue(first, { emitEvent: false });
+            if (first) {
+              this.loadRolesAndGroups(first);
+            } else {
+              this.isLoading.set(false);
+              this.syncSelectControlStates();
+            }
+          },
+          error: (error) => {
+            this.submitError.set(this.userService.extractErrorMessage(error, 'Failed to load the schools.'));
+            this.isLoading.set(false);
+            this.syncSelectControlStates();
+          }
+        });
+      return;
+    }
+
+    const allowed = this.selectableSchools();
+    const schoolId =
+      allowed.find((s) => s.id === this.session.activeSchoolId())?.id ??
+      allowed[0]?.id ??
+      this.session.activeSchoolId() ??
+      '';
+    this.form.controls.schoolId.setValue(schoolId, { emitEvent: false });
+    if (schoolId) {
+      this.loadRolesAndGroups(schoolId);
+    } else {
+      this.isLoading.set(false);
+      this.syncSelectControlStates();
+    }
+  }
+
+  isPlatformRoleSelected(): boolean {
+    const selectedName = this.form.controls.role.value;
+    const role = this.assignableRoles().find((r) => r.name === selectedName);
+    return role?.scope === 'platform';
+  }
+
+  private syncSelectControlStates(): void {
+    const roleControl = this.form.controls.role;
+    if (this.isLoading()) {
+      if (roleControl.enabled) roleControl.disable({ emitEvent: false });
+    } else if (roleControl.disabled) {
+      roleControl.enable({ emitEvent: false });
+    }
+
+    const groupControl = this.form.controls.groupId;
+    const shouldDisableGroup = this.isGroupsLoading() || this.isPlatformRoleSelected();
+    if (shouldDisableGroup) {
+      if (groupControl.enabled) groupControl.disable({ emitEvent: false });
+    } else if (groupControl.disabled) {
+      groupControl.enable({ emitEvent: false });
+    }
+  }
+
+  onSchoolChange(schoolId: string): void {
+    this.form.controls.schoolId.setValue(schoolId, { emitEvent: false });
+    // The group belongs to a school, so it is reset when the school moves.
+    this.form.controls.groupId.setValue('', { emitEvent: false });
+    this.groups.set([]);
+    if (schoolId) {
+      this.loadRolesAndGroups(schoolId);
+    } else {
+      this.isGroupsLoading.set(false);
+      this.syncSelectControlStates();
+    }
+  }
+
+  /** Roles and groups both depend on the school: load them together via switchMap so stale responses drop. */
+  loadRolesAndGroups(schoolId: string): void {
+    this.loadLookupsTrigger$.next(schoolId);
   }
 
   /** After the roles or groups of the school change, the parsed rows are checked again against them. */
   private revalidateBulkRows(): void {
     if (this.bulkRows().length === 0) return;
+    const seenEmails = new Set<string>();
     this.bulkRows.set(
       this.bulkRows().map((row) =>
-        row.status === 'created' ? row : { ...row, problem: this.validateBulkRow(row), status: 'pending', message: null }
+        row.status === 'created'
+          ? row
+          : {
+              ...row,
+              problem: this.validateBulkRow(row, seenEmails),
+              status: 'pending',
+              message: null
+            }
       )
     );
   }
 
-  fieldError(controlName: 'fullName' | 'email'): string {
+  fieldError(controlName: 'fullName' | 'email' | 'schoolId'): string {
     const control = this.form.controls[controlName];
     if (controlName === 'email' && this.emailError()) return this.emailError();
     if (!control.invalid || (!control.touched && !control.dirty)) return '';
     if (control.hasError('required')) {
+      if (controlName === 'schoolId') return 'Choose an active school.';
       return controlName === 'email' ? 'The email address is required.' : 'The full name is required.';
     }
     if (control.hasError('email')) return 'Enter a valid email address, for example jane@school.edu.';
@@ -227,17 +364,18 @@ export class UserInviteComponent implements OnInit {
     return 'This value is not valid.';
   }
 
-  /** Trims (and lowercases) the email when the field loses focus, so a pasted address with spaces is accepted. */
+  /** Trims (and lowercases) the email when the field loses focus or before submit. */
   normaliseEmail(): void {
     const control = this.form.controls.email;
     const trimmed = control.value.trim().toLowerCase();
     if (trimmed !== control.value) {
-      control.setValue(trimmed);
+      control.setValue(trimmed, { emitEvent: false });
     }
   }
 
   submit(): void {
-    if (this.isSaving()) return;
+    if (this.isSaving() || !this.canInvite()) return;
+    this.normaliseEmail();
     this.form.markAllAsTouched();
     this.emailError.set('');
     this.submitError.set('');
@@ -248,6 +386,7 @@ export class UserInviteComponent implements OnInit {
     }
 
     const { fullName, email, schoolId, role, groupId } = this.form.getRawValue();
+    const effectiveGroupId = this.isPlatformRoleSelected() ? '' : groupId;
     this.isSaving.set(true);
 
     this.userService
@@ -256,8 +395,9 @@ export class UserInviteComponent implements OnInit {
         email: email.trim().toLowerCase(),
         schoolId: schoolId || undefined,
         role: role || undefined,
-        ...(groupId ? { groupId } : {})
+        ...(effectiveGroupId ? { groupId: effectiveGroupId } : {})
       })
+      .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (user: UserEntity) => {
           this.isSaving.set(false);
@@ -270,7 +410,7 @@ export class UserInviteComponent implements OnInit {
             email: user.email,
             role: this.roleLabel(role),
             schoolName: this.schoolLabel(schoolId),
-            groupName: this.groupLabel(groupId),
+            groupName: this.groupLabel(effectiveGroupId),
             setupLink: setupToken ? this.buildSetupLink(setupToken) : null,
             expiresAt: user.setupTokenExpiresAt ?? null
           });
@@ -297,7 +437,11 @@ export class UserInviteComponent implements OnInit {
   }
 
   schoolLabel(schoolId: string): string {
-    return this.schools().find((school) => school.id === schoolId)?.name ?? this.fixedSchoolName() ?? 'school';
+    return (
+      this.selectableSchools().find((school) => school.id === schoolId)?.name ??
+      this.schools().find((school) => school.id === schoolId)?.name ??
+      (this.fixedSchoolName() || 'school')
+    );
   }
 
   groupLabel(groupId: string): string | null {
@@ -330,15 +474,19 @@ export class UserInviteComponent implements OnInit {
     this.copied.set(false);
     this.emailError.set('');
     this.submitError.set('');
-    this.form.reset({
-      fullName: '',
-      email: '',
-      schoolId: this.form.controls.schoolId.value,
-      role: this.assignableRoles()[0]?.name ?? 'STUDENT',
-      groupId: ''
-    });
+    this.form.reset(
+      {
+        fullName: '',
+        email: '',
+        schoolId: this.form.controls.schoolId.value,
+        role: this.assignableRoles()[0]?.name ?? 'STUDENT',
+        groupId: ''
+      },
+      { emitEvent: false }
+    );
     this.form.markAsPristine();
     this.form.markAsUntouched();
+    this.syncSelectControlStates();
   }
 
   cancel(): void {
@@ -410,14 +558,15 @@ export class UserInviteComponent implements OnInit {
       return;
     }
 
-    this.bulkRows.set(rows.map((row) => ({ ...row, problem: this.validateBulkRow(row) })));
+    const seenEmails = new Set<string>();
+    this.bulkRows.set(rows.map((row) => ({ ...row, problem: this.validateBulkRow(row, seenEmails) })));
     this.bulkProgress.set(0);
   }
 
   /** Sends the rows one by one, so one refusal does not stop the others; the table keeps the outcome. */
   async runBulk(): Promise<void> {
     const rows = this.bulkRows();
-    if (rows.length === 0 || this.isBulkRunning() || this.bulkReadyCount() === 0) return;
+    if (rows.length === 0 || this.isBulkRunning() || this.bulkReadyCount() === 0 || !this.canInvite()) return;
 
     const schoolId = this.form.controls.schoolId.value;
     if (!schoolId) {
@@ -430,7 +579,11 @@ export class UserInviteComponent implements OnInit {
     let created = 0;
 
     for (let index = 0; index < rows.length; index++) {
+      if (this.destroyed) break;
       const row = rows[index];
+      if (row.status === 'created') {
+        continue;
+      }
       if (row.problem !== null) {
         rows[index] = { ...row, status: 'skipped', message: row.problem };
         this.bulkRows.set([...rows]);
@@ -447,9 +600,11 @@ export class UserInviteComponent implements OnInit {
             ...(row.groupId ? { groupId: row.groupId } : {})
           })
         );
+        if (this.destroyed) break;
         created += 1;
         rows[index] = { ...row, status: 'created', message: `Invited ${user.email}` };
       } catch (error) {
+        if (this.destroyed) break;
         rows[index] = {
           ...row,
           status: 'failed',
@@ -460,6 +615,7 @@ export class UserInviteComponent implements OnInit {
       this.bulkProgress.set(index + 1);
     }
 
+    if (this.destroyed) return;
     this.isBulkRunning.set(false);
     const failed = rows.filter((row) => row.status === 'failed').length;
     this.toast.success('Bulk invitation finished', {
@@ -586,18 +742,27 @@ export class UserInviteComponent implements OnInit {
     });
   }
 
-  /** Everything that can be checked before the round trip: email shape, name, role and group of the school. */
-  private validateBulkRow(row: BulkInviteRow): string | null {
+  /** Everything that can be checked before the round trip: email shape/length, duplicates, name, role and group of the school. */
+  private validateBulkRow(row: BulkInviteRow, seenEmails: Set<string>): string | null {
     if (!row.email) return 'The email is missing.';
+    if (row.email.length > 254) return 'The email cannot be longer than 254 characters.';
     if (!EMAIL_PATTERN.test(row.email)) return `"${row.email}" is not a valid email address.`;
-    if (!row.fullName) return 'The full name is missing.';
+    if (seenEmails.has(row.email)) return `"${row.email}" appears twice in this batch.`;
+    seenEmails.add(row.email);
 
+    if (!row.fullName) return 'The full name is missing.';
+    if (row.fullName.length > 100) return 'The full name cannot be longer than 100 characters.';
+
+    let matchedRole: AssignableRoleOption | undefined;
     if (row.role) {
-      const known = this.assignableRoles().some((option) => option.name.toUpperCase() === row.role);
-      if (!known) return `"${row.role}" is not a role you can assign.`;
+      matchedRole = this.assignableRoles().find((option) => option.name.toUpperCase() === row.role);
+      if (!matchedRole) return `"${row.role}" is not a role you can assign.`;
     }
 
     if (row.groupId) {
+      if (matchedRole?.scope === 'platform') {
+        return 'A platform role cannot be limited to a school group.';
+      }
       const group = this.groups().find((option) => option.id === row.groupId);
       if (!group) return `No group of this school has the id "${row.groupId}".`;
     }

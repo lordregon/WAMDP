@@ -7,7 +7,7 @@ import { TokenService } from '../src/auth/services/token.service.js';
 import { PrismaService } from '../src/database/prisma.service.js';
 
 /**
- * Groups in the portal (#54): who created a group, and the roster behind `GET /groups/:id/members`.
+ * Groups in the portal (#56): who created a group, and the roster behind `GET /groups/:id/members`.
  *
  * The two things the portal needs and the API did not have: the creator of each group (so the list can
  * say "created by …") and a pageable, searchable list of members (so a group page can show its roster).
@@ -195,6 +195,37 @@ describe('Groups portal: creator and roster (e2e)', () => {
       const res = check(await get(ids.AdminA, `/groups/${groupId}/members`), 200);
       expect(res.body.total).toBe(2);
       expect(res.body.data.map((row: { userId: string }) => row.userId)).not.toContain(ids.Nora);
+    });
+
+    it('excludes existing members across pages via GET /users?excludeGroupId and clears creator if creator is deleted', async () => {
+      // GET /users?excludeGroupId excludes Yasmine & Sara (still in roster), keeps Nora (removed).
+      const candidates = check(
+        await get(ids.AdminA, '/users', { schoolId: schools.A, excludeGroupId: groupId, limit: 50 }),
+        200,
+      );
+      const candidateIds = candidates.body.data.map((u: { id: string }) => u.id);
+      expect(candidateIds).toContain(ids.Nora);
+      expect(candidateIds).not.toContain(ids.Yasmine);
+      expect(candidateIds).not.toContain(ids.Sara);
+
+      // Creator deletion preserves the group and nulls createdBy via ON DELETE SET NULL, while keeping the audit row.
+      const tempCreator = await prisma.user.create({
+        data: { email: `e2e-groupsportal-tempcreator-${stamp}@school.edu`, fullName: 'Temp Creator', status: 'ACTIVE' },
+      });
+      const saRole = await prisma.role.findUniqueOrThrow({ where: { name: 'SCHOOL_ADMIN' } });
+      await prisma.userAssignment.create({ data: { userId: tempCreator.id, schoolId: schools.A, roleId: saRole.id } });
+
+      const created = await createGroup(tempCreator.id, 'Surviving Group');
+      expect(created.createdBy).toMatchObject({ id: tempCreator.id });
+
+      const auditRows = await prisma.auditEvent.findMany({
+        where: { action: 'group_created', entityId: created.id },
+      });
+      expect(auditRows).toHaveLength(1);
+
+      await prisma.user.delete({ where: { id: tempCreator.id } });
+      const reloaded = check(await get(platformAdminId, `/groups/${created.id}`), 200);
+      expect(reloaded.body.createdBy).toBeNull();
     });
   });
 });
