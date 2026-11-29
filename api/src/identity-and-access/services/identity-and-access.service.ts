@@ -621,6 +621,25 @@ export class IdentityAndAccessService {
     if (!dto.schoolId && dto.role) {
       throw new BadRequestException('role requires schoolId');
     }
+    // #58: the optional group the invited user joins, in the same school.
+    if (!dto.schoolId && dto.groupId) {
+      throw new BadRequestException('groupId requires schoolId');
+    }
+    if (dto.groupId && dto.schoolId) {
+      if (role?.scope === 'platform') {
+        throw new BadRequestException('A platform role cannot be limited to a group');
+      }
+      const group = await this.prisma.group.findFirst({
+        where: { id: dto.groupId, deletedAt: null },
+        select: { id: true, schoolId: true },
+      });
+      if (!group) {
+        throw new NotFoundException(`Group with ID ${dto.groupId} not found`);
+      }
+      if (group.schoolId !== dto.schoolId) {
+        throw new BadRequestException('The group does not belong to the school of the invitation');
+      }
+    }
 
     const normalizedEmail = dto.email.trim().toLowerCase();
     const existing = await this.prisma.user.findUnique({
@@ -640,9 +659,8 @@ export class IdentityAndAccessService {
       setupTokenExpiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000);
     }
 
-    let created: Awaited<ReturnType<typeof this.prisma.user.create>>;
     try {
-      created = await this.prisma.$transaction(async (tx) => {
+      const created = await this.prisma.$transaction(async (tx) => {
         const user = await tx.user.create({
           data: {
             id,
@@ -654,7 +672,21 @@ export class IdentityAndAccessService {
           },
         });
         if (dto.schoolId && role) {
-          await tx.userAssignment.create({ data: { userId: user.id, schoolId: dto.schoolId, roleId: role.id } });
+          await tx.userAssignment.create({
+            data: {
+              userId: user.id,
+              schoolId: dto.schoolId,
+              roleId: role.id,
+              // #58: the optional group of the invitation; absent means "just the school".
+              ...(dto.groupId ? { groupId: dto.groupId } : {}),
+            },
+          });
+          if (dto.groupId) {
+            // Keep group_members in sync with the assignment so GET /groups/:id/members and counts match.
+            await tx.groupMember.create({
+              data: { groupId: dto.groupId, userId: user.id },
+            });
+          }
         }
         if (isAdmin && setupToken && setupTokenExpiresAt) {
           const tokenHash = createHash('sha256').update(setupToken).digest('hex');
@@ -672,6 +704,7 @@ export class IdentityAndAccessService {
               invitedUserId: user.id,
               email: user.email,
               schoolId: dto.schoolId ?? null,
+              groupId: dto.groupId ?? null,
               invitedBy: { userId: actor.id, role: actor.role, schoolId: actor.schoolId },
             },
             auditContext,
@@ -680,31 +713,34 @@ export class IdentityAndAccessService {
         );
         return user;
       });
+
+      const entity = UserMapper.toEntity(created);
+      if (isAdmin && setupToken) {
+        entity.setupToken = setupToken;
+        entity.setupTokenExpiresAt = setupTokenExpiresAt;
+      }
+      return entity;
     } catch (error) {
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
         throw new ConflictException(`User with email '${dto.email}' already exists`);
       }
       throw error;
     }
-
-    const entity = UserMapper.toEntity(created);
-    if (isAdmin && setupToken) {
-      entity.setupToken = setupToken;
-      entity.setupTokenExpiresAt = setupTokenExpiresAt;
-    }
-    return entity;
   }
 
 
   /**
    * Role given to an invited user in `schoolId` (default STUDENT, the least-privileged school
-   * member). The school must exist; a platform-scoped role (e.g. PLATFORM_ADMIN) can only be
-   * given by someone who assigns roles platform-wide.
+   * member). The school must exist and be active; a platform-scoped role (e.g. PLATFORM_ADMIN) can
+   * only be given by someone who assigns roles platform-wide.
    */
   private async resolveInviteRole(schoolId: string, roleName: string | undefined, actor: AuthenticatedUser) {
-    const school = await this.prisma.school.findUnique({ where: { id: schoolId }, select: { id: true } });
+    const school = await this.prisma.school.findUnique({ where: { id: schoolId }, select: { id: true, status: true } });
     if (!school) {
       throw new NotFoundException(`School with ID ${schoolId} not found`);
+    }
+    if (school.status === 'deactivated') {
+      throw new BadRequestException('Cannot invite a user into a deactivated school');
     }
     const name = (roleName ?? DEFAULT_INVITE_ROLE).trim().toUpperCase();
     const role = await this.prisma.role.findUnique({

@@ -83,7 +83,7 @@ export interface UpdateGroupPayload {
 export const GROUP_TYPE_OPTIONS = [
   { key: 'class', label: 'Class', icon: 'ti ti-school' },
   { key: 'department', label: 'Department', icon: 'ti ti-building' },
-  { key: 'team', label: 'Team', icon: 'ti ti-users-group' }
+  { key: 'team', label: 'Team', icon: 'ti ti-users' }
 ] as const;
 
 export const GROUP_TYPE_ALL = 'ALL';

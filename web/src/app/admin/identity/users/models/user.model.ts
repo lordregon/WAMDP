@@ -77,6 +77,19 @@ export interface UpdateUserPayload {
   fullName?: string;
 }
 
+/**
+ * Body of `POST /identity/users/invite` (#58): the invited user joins with Google, so there is no password.
+ * `schoolId` is required for a school admin; `role` and `groupId` need it.
+ */
+export interface InviteUserPayload {
+  email: string;
+  fullName: string;
+  schoolId?: string;
+  role?: string;
+  /** Group of the school the user joins, optional. */
+  groupId?: string;
+}
+
 export interface UserListFilter {
   page: number;
   limit: number;

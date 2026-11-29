@@ -121,7 +121,7 @@ describe('GroupListComponent (#54)', () => {
     await setup();
     expect(component.typeLabel('class')).toBe('Class');
     expect(component.typeLabel('department')).toBe('Department');
-    expect(component.typeIcon('team')).toContain('ti-users-group');
+    expect(component.typeIcon('team')).toContain('ti-users');
   });
 
   it('shows every action to a school admin and only read to a content manager', async () => {

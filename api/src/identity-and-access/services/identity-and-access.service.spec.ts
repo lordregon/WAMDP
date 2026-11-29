@@ -185,6 +185,12 @@ describe('IdentityAndAccessService - User Invitation (Issue #9)', () => {
         // The holders check uses findMany with `distinct: ['userId']` (#46 review).
         findMany: vi.fn().mockResolvedValue([]),
       },
+      group: {
+        findFirst: vi.fn().mockResolvedValue({ id: 'group-1', schoolId: 'school-1' }),
+      },
+      groupMember: {
+        create: vi.fn().mockResolvedValue({}),
+      },
       passwordSetupToken: {
         create: vi.fn().mockResolvedValue({}),
       },
@@ -207,6 +213,8 @@ describe('IdentityAndAccessService - User Invitation (Issue #9)', () => {
           school: mockPrisma.school,
           schoolDomain: mockPrisma.schoolDomain,
           userAssignment: mockPrisma.userAssignment,
+          group: mockPrisma.group,
+          groupMember: mockPrisma.groupMember,
           role: mockPrisma.role,
           rolePermission: mockPrisma.rolePermission,
           // `deleteRole` counts the `document_access` rules the cascade removes, inside the transaction.
@@ -424,6 +432,39 @@ describe('IdentityAndAccessService - User Invitation (Issue #9)', () => {
           fakeContext,
         ),
       ).rejects.toBeInstanceOf(ForbiddenException);
+    });
+
+    it('creates groupMember alongside userAssignment when groupId is provided and rejects platform role with groupId or deactivated school', async () => {
+      await service.inviteUser(
+        { email: 'grouped@school1.edu', fullName: 'Grouped Student', schoolId: 'school-1', role: 'STUDENT', groupId: 'group-1' },
+        schoolAdmin,
+        fakeContext,
+      );
+      expect(mockPrisma.userAssignment.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({ schoolId: 'school-1', groupId: 'group-1' }),
+        }),
+      );
+      expect(mockPrisma.groupMember.create).toHaveBeenCalledWith({
+        data: { groupId: 'group-1', userId: expect.any(String) },
+      });
+
+      await expect(
+        service.inviteUser(
+          { email: 'pa-group@school1.edu', fullName: 'Bad', schoolId: 'school-1', role: 'PLATFORM_ADMIN', groupId: 'group-1' },
+          platformAdmin,
+          fakeContext,
+        ),
+      ).rejects.toBeInstanceOf(BadRequestException);
+
+      mockPrisma.school.findUnique.mockResolvedValueOnce({ id: 'school-1', status: 'deactivated' });
+      await expect(
+        service.inviteUser(
+          { email: 'deact@school1.edu', fullName: 'Deact', schoolId: 'school-1', role: 'STUDENT' },
+          platformAdmin,
+          fakeContext,
+        ),
+      ).rejects.toBeInstanceOf(BadRequestException);
     });
   });
 

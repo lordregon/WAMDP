@@ -5,6 +5,7 @@ import { environment } from 'src/environments/environment';
 import {
   ActiveSession,
   AssignableRoleOption,
+  InviteUserPayload,
   PaginatedUsers,
   SchoolSummaryOption,
   UpdateUserPayload,
@@ -110,14 +111,28 @@ export class UserManagementService {
   /**
    * Fetches the roles the current administrator is permitted to assign (#94).
    */
-  getAssignableRoles(schoolId?: string): Observable<AssignableRoleOption[]> {
-    let params = new HttpParams();
+  getAssignableRoles(schoolId?: string): Observable<AssignableRoleOption[]> {    let params = new HttpParams();
     if (schoolId && schoolId.trim()) {
       params = params.set('schoolId', schoolId.trim());
     }
     return this.http
       .get<AssignableRoleOption[]>(`${this.apiUrl}/assignments/assignable-roles`, { params })
       .pipe(catchError((error) => throwError(() => error)));
+  }
+
+  /**
+   * Invites a user (#58): `POST /identity/users/invite`.
+   *
+   * The user is created with status `INVITED` and no password (they join with Google). The API checks the
+   * email domain against the school's allowed domains (400 with the domain named), refuses a duplicate
+   * address (409), and puts the user in the optional group through their school assignment.
+   */
+  inviteUser(payload: InviteUserPayload): Observable<UserEntity> {
+    return this.http.post<UserEntity>(`${this.apiUrl}/identity/users/invite`, payload).pipe(
+      catchError((error) => {
+        return throwError(() => error);
+      })
+    );
   }
 
   /**

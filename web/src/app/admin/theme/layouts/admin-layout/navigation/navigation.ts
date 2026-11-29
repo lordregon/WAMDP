@@ -73,6 +73,8 @@ export const PERMISSION_MENU_MAP: Readonly<Record<string, string>> = {
   // and the page hides those actions (#53).
   schools: 'schools:read',
   users: 'users:read',
+  // Inviting (#58): `users:invite` is held by platform admins and school admins alike.
+  invite: 'users:invite',
   roles: 'system:manage',
   assignments: 'users:assign_role',
   // Groups (#56): `groups:read` also lets a content manager see their school's groups and rosters.
@@ -158,8 +160,19 @@ export const NavigationItems: NavigationItem[] = [
         type: 'item',
         classes: 'nav-item',
         url: '/admin/groups',
-        icon: 'ti ti-users-group',
+        icon: 'ti ti-sitemap',
         permission: PERMISSION_MENU_MAP['groups'],
+        state: 'live'
+      },
+      {
+        // #58: inviting a person (single, or in bulk from CSV/JSON) — the way a new user joins.
+        id: 'invite',
+        title: 'Invite Users',
+        type: 'item',
+        classes: 'nav-item',
+        url: '/admin/users/invite',
+        icon: 'ti ti-user-plus',
+        permission: PERMISSION_MENU_MAP['invite'],
         state: 'live'
       }
     ]
@@ -240,7 +253,7 @@ export const NavigationItems: NavigationItem[] = [
         type: 'item',
         classes: 'nav-item',
         url: '/admin/system',
-        icon: 'ti ti-server-2',
+        icon: 'ti ti-server',
         permission: PERMISSION_MENU_MAP['system'],
         state: 'live'
       }

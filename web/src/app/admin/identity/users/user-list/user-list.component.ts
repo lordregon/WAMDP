@@ -304,6 +304,9 @@ export class UserListComponent implements OnInit {
       this.selectedSchoolId().trim() !== ''
   );
 
+  /** `users:invite`: shows the "Invite user" button that opens the form of #58. */
+  readonly canInvite = computed<boolean>(() => this.session.hasPermission('users:invite'));
+
   /**
    * Puts every filter back to its default and reloads (#57: "filters can be combined and reset").
    * Sorting is left alone: it is not a filter, and resetting it would hide the column the user picked.

@@ -219,6 +219,11 @@ school in the same transaction, with `role` (default `STUDENT`), so the inviting
 them immediately. Any school/group role can be given; platform roles (`PLATFORM_ADMIN`) only by a
 platform admin (403 otherwise). Unknown role or `role` without `schoolId` → 400; unknown school → 404.
 
+`POST /identity/users/invite` is the same flow with `fullName` and an optional **`groupId`** (#58): the
+invitation then puts the user straight into that group, on the same `user_assignments` row. The group must
+belong to `schoolId`, otherwise 400; an unknown or deleted group is 404; `groupId` without `schoolId` is
+400. The `user_invited` audit row carries the `groupId` next to the `schoolId`.
+
 **Changing a role** (`PATCH /identity/users/{id}/role`, `users:assign_role`) with
 `{ "role": "SCHOOL_ADMIN", "schoolId": "<uuid>" }` creates or replaces the user's assignment in that
 school; their other schools are untouched. Re-assigning the role already held is a no-op. Unknown

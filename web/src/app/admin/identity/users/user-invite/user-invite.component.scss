@@ -1,0 +1,120 @@
+.form-text {
+  font-size: 12px;
+}
+
+.invalid-feedback {
+  font-size: 12px;
+}
+
+.invite-steps {
+  padding-left: 18px;
+  font-size: 13px;
+
+  li {
+    margin-bottom: 8px;
+  }
+}
+
+// Confirmation of an invitation: the summary the email will carry, before mail delivery exists.
+.invite-confirmation {
+  border-top: 3px solid var(--bs-primary, #096dd9);
+}
+
+.confirmation-mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  flex: 0 0 auto;
+  background: rgba(9, 109, 217, 0.1);
+  color: var(--bs-primary, #096dd9);
+
+  i {
+    font-size: 20px;
+  }
+}
+
+.detail-list {
+  font-size: 13px;
+
+  dt {
+    color: #6c757d;
+    font-weight: 500;
+  }
+
+  dd {
+    margin-bottom: 6px;
+  }
+}
+
+.font-monospace {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+}
+
+// Bulk invitation (#58)
+.bulk-text {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.bulk-preview {
+  font-size: 13px;
+
+  thead th {
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: #6c757d;
+    border-bottom-width: 1px;
+  }
+
+  td {
+    max-width: 220px;
+    vertical-align: middle;
+  }
+
+  .row-problem {
+    background-color: rgba(220, 38, 38, 0.04);
+  }
+}
+
+.column-spec {
+  font-size: 13px;
+
+  code {
+    font-size: 12px;
+  }
+}
+
+.json-schema {
+  background: rgba(0, 0, 0, 0.03);
+  border: 1px solid rgba(0, 0, 0, 0.07);
+  border-radius: 6px;
+  padding: 10px 12px;
+  font-size: 11.5px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  margin-bottom: 10px;
+}
+
+code {
+  background: rgba(0, 0, 0, 0.045);
+  padding: 1px 4px;
+  border-radius: 3px;
+  font-size: 0.92em;
+}
+
+.btn-sm {
+  font-size: 12px;
+  font-weight: 500;
+  border-radius: 4px;
+  padding: 4px 10px;
+
+  &:hover:not(:disabled) {
+    transform: translateY(-1px);
+  }
+}

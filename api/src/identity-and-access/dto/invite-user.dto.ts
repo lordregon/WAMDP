@@ -60,5 +60,15 @@ export class InviteUserDto {
   @IsString()
   @IsOptional()
   role?: string;
+
+  @ApiPropertyOptional({
+    example: '123e4567-e89b-12d3-a456-426614174003',
+    description:
+      'Group of the school to put the invited user in (requires schoolId). ' +
+      'The group must belong to that school and must not be deleted (#58).',
+  })
+  @IsUUID()
+  @IsOptional()
+  groupId?: string;
 }
 
