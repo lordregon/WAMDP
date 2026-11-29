@@ -3,8 +3,14 @@
   <div class="col-md-6 col-xl-4">
     <app-card [showHeader]="false" blockClass="dashboard-card">
       <h6 class="mb-2 f-w-400 text-muted">Groups</h6>
-      <h4 class="mb-3">{{ totalGroups() }}</h4>
-      <p class="mb-0 text-muted text-sm">Classes, departments and teams of your schools</p>
+      <h4 class="mb-3">{{ hasActiveFilters() ? overallTotal() : totalGroups() }}</h4>
+      <p class="mb-0 text-muted text-sm">
+        @if (hasActiveFilters()) {
+          {{ totalGroups() }} match the current filters
+        } @else {
+          Classes, departments and teams of your schools
+        }
+      </p>
     </app-card>
   </div>
   <div class="col-md-6 col-xl-4">
@@ -35,7 +41,7 @@
     <div class="d-flex align-items-center justify-content-between mb-3 flex-wrap gap-2">
       <h5 class="mb-0">Groups</h5>
       <div class="d-flex align-items-center gap-2 flex-wrap">
-        @if (session.isPlatformAdmin()) {
+        @if (session.showSchoolColumn()) {
           <div class="form-group mb-0">
             <select
               class="form-select form-select-sm"
@@ -44,7 +50,7 @@
               (ngModelChange)="onSchoolFilterChange($event)"
             >
               <option value="">All Schools</option>
-              @for (school of schools(); track school.id) {
+              @for (school of filterSchools(); track school.id) {
                 <option [value]="school.id">{{ school.name }}</option>
               }
             </select>
@@ -81,6 +87,11 @@
             </button>
           }
         </div>
+        @if (hasActiveFilters()) {
+          <button type="button" class="btn btn-sm btn-outline-secondary" (click)="resetFilters()">
+            Reset filters
+          </button>
+        }
         @if (canCreate()) {
           <a routerLink="/admin/groups/new" class="btn btn-sm btn-primary">
             <i class="ti ti-plus me-1"></i>
@@ -127,9 +138,9 @@
             } @else if (groups().length === 0) {
               <tr>
                 <td colspan="7" class="text-center py-5 text-muted">
-                  @if (searchTerm() || selectedType() !== GROUP_TYPE_ALL || selectedSchoolId()) {
+                  @if (hasActiveFilters()) {
                     No groups match the current filters.
-                    <button type="button" class="btn btn-link btn-sm p-0 align-baseline" (click)="clearSearch(); setTypeFilter(GROUP_TYPE_ALL); onSchoolFilterChange('')">
+                    <button type="button" class="btn btn-link btn-sm p-0 align-baseline" (click)="resetFilters()">
                       Clear filters
                     </button>
                   } @else {
@@ -171,7 +182,7 @@
                   </td>
                   <td class="text-nowrap">{{ group.createdAt | date: 'mediumDate' }}</td>
                   <td class="text-end text-nowrap pe-4">
-                    @if (canEdit() || canDelete() || canManageMembers()) {
+                    @if (canEditGroup(group.schoolId) || canDeleteGroup(group.schoolId) || canManageGroupMembers(group.schoolId)) {
                       <div class="d-inline-block" ngbDropdown container="body" placement="bottom-end">
                         <button
                           type="button"
@@ -187,13 +198,13 @@
                             <i class="ti ti-users text-primary me-2 f-15"></i>
                             <span>View members</span>
                           </a>
-                          @if (canEdit()) {
+                          @if (canEditGroup(group.schoolId)) {
                             <a class="dropdown-item" [routerLink]="['/admin/groups', group.id, 'edit']" ngbDropdownItem>
                               <i class="ti ti-edit text-primary me-2 f-15"></i>
                               <span>Edit group</span>
                             </a>
                           }
-                          @if (canDelete()) {
+                          @if (canDeleteGroup(group.schoolId)) {
                             <div class="dropdown-divider my-1"></div>
                             <button type="button" class="dropdown-item text-danger" (click)="openDeleteModal(group, $event)" ngbDropdownItem>
                               <i class="ti ti-trash text-danger me-2 f-15"></i>

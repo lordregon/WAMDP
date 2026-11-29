@@ -158,6 +158,7 @@ describe('Role deletion (e2e)', () => {
       expect(event?.details).toMatchObject({
         role: roleName('AUDIT'),
         scope: 'school',
+        permissions: ['documents:read', 'rag:query'],
         documentAccessRulesRemoved: 0,
       });
     });

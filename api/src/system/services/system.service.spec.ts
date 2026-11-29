@@ -145,6 +145,33 @@ describe('SystemService - server and database health (platform only)', () => {
     expect(statistics.usersTotal).toBe(128);
   });
 
+  it('excludes soft-deleted groups and documents and marks size/server probe failures as degraded', async () => {
+    await service.getStatus();
+    expect(prisma.group.count).toHaveBeenCalledWith({ where: { deletedAt: null } });
+    expect(prisma.document.count).toHaveBeenCalledWith({
+      where: { deletedAt: null, space: { deletedAt: null } },
+    });
+
+    prisma.$queryRawUnsafe.mockImplementation(async (sql: string) => {
+      if (sql.includes('information_schema')) {
+        throw new Error('Access denied');
+      }
+      if (sql.includes('SHOW GLOBAL STATUS')) {
+        return [
+          { Variable_name: 'Uptime', Value: '100' },
+          { Variable_name: 'Threads_connected', Value: '1' },
+          { Variable_name: 'Threads_running', Value: '1' },
+        ];
+      }
+      if (sql.includes('max_connections')) return [{ Variable_name: 'max_connections', Value: '100' }];
+      return [{ version: '8.0.44', name: 'rag_backend', hostname: 'db-01', port: '3306' }];
+    });
+
+    const { database } = await service.getStatus();
+    expect(database.status).toBe('degraded');
+    expect(database.sizeMb).toBeNull();
+  });
+
   it('returns null for the last audit seq on an empty trail', async () => {
     prisma.auditEvent.findFirst.mockResolvedValueOnce(null);
     prisma.auditEvent.count.mockResolvedValueOnce(0);

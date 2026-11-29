@@ -63,7 +63,9 @@ describe('IdentityAndAccessService - create role', () => {
         }),
       },
     };
-    const service = new IdentityAndAccessService(prisma as never, {} as never, {} as never, {} as never);
+    // #52: the creation now also records `identity_access/role_created` in that transaction.
+    const audit = { record: vi.fn().mockResolvedValue(undefined) };
+    const service = new IdentityAndAccessService(prisma as never, audit as never, {} as never, {} as never);
     return { service, prisma, create, createMany };
   }
 

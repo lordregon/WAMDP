@@ -1,6 +1,6 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { ActivatedRoute, convertToParamMap, provideRouter, Router } from '@angular/router';
-import { of, throwError } from 'rxjs';
+import { ActivatedRoute, convertToParamMap, ParamMap, provideRouter, Router } from '@angular/router';
+import { BehaviorSubject, of, throwError } from 'rxjs';
 import { PortalSessionService } from '../../services/portal-session.service';
 import { SchoolEntity } from '../models/school.model';
 import { SchoolManagementService } from '../services/school-management.service';
@@ -12,6 +12,7 @@ describe('SchoolEditComponent (#54)', () => {
   let mockService: any;
   let router: Router;
   let session: PortalSessionService;
+  let paramMap$: BehaviorSubject<ParamMap>;
 
   const school: SchoolEntity = {
     id: 'school-1',
@@ -26,6 +27,7 @@ describe('SchoolEditComponent (#54)', () => {
 
   const setup = async (routeId: string | null) => {
     localStorage.clear();
+    paramMap$ = new BehaviorSubject<ParamMap>(convertToParamMap(routeId ? { id: routeId } : {}));
     mockService = {
       getSchoolById: vi.fn().mockReturnValue(of(school)),
       createSchool: vi.fn().mockReturnValue(of({ ...school, id: 'school-new' })),
@@ -43,7 +45,12 @@ describe('SchoolEditComponent (#54)', () => {
         { provide: SchoolManagementService, useValue: mockService },
         {
           provide: ActivatedRoute,
-          useValue: { snapshot: { paramMap: convertToParamMap(routeId ? { id: routeId } : {}) } }
+          useValue: {
+            paramMap: paramMap$.asObservable(),
+            get snapshot() {
+              return { paramMap: paramMap$.value };
+            }
+          }
         }
       ]
     }).compileComponents();
@@ -272,6 +279,129 @@ describe('SchoolEditComponent (#54)', () => {
 
       expect(component.canChangeStatus()).toBe(false);
       expect(component.canCreate()).toBe(false);
+    });
+
+    it('denies save when multi-school admin only holds read access on the target school', async () => {
+      await setup('school-2');
+      mockService.getSchoolById.mockReturnValue(of({ ...school, id: 'school-2', name: 'Read Only School' }));
+      component.loadSchool('school-2');
+      session.setUser({
+        id: 'multi-sa',
+        email: 'multi@demo.edu',
+        fullName: 'Multi Admin',
+        status: 'ACTIVE',
+        role: 'SCHOOL_ADMIN',
+        permissions: ['schools:read', 'schools:update'],
+        schoolIds: ['school-1', 'school-2'],
+        schools: [
+          { id: 'school-1', name: 'Polytechnic Institute', status: 'active' },
+          { id: 'school-2', name: 'Read Only School', status: 'active' }
+        ],
+        isPlatformAdmin: false,
+        assignments: [
+          {
+            role: 'SCHOOL_ADMIN',
+            scope: 'school',
+            schoolId: 'school-1',
+            schoolName: 'Polytechnic Institute',
+            schoolStatus: 'active',
+            groupId: null,
+            permissions: ['schools:read', 'schools:update']
+          },
+          {
+            role: 'VIEWER',
+            scope: 'school',
+            schoolId: 'school-2',
+            schoolName: 'Read Only School',
+            schoolStatus: 'active',
+            groupId: null,
+            permissions: ['schools:read']
+          }
+        ]
+      });
+      fixture.detectChanges();
+
+      expect(component.canSave()).toBe(false);
+      component.submit();
+      expect(mockService.updateSchool).not.toHaveBeenCalled();
+
+      const submitBtn = fixture.nativeElement.querySelector('button[type="submit"]') as HTMLButtonElement | null;
+      expect(submitBtn?.disabled).toBe(true);
+    });
+  });
+
+  describe('hardening & edge cases', () => {
+    it('handles NumberValueAccessor numeric and null maxUsers values without throwing', async () => {
+      await setup(null);
+      const input = fixture.nativeElement.querySelector('#school-max-users') as HTMLInputElement;
+      input.value = '750';
+      input.dispatchEvent(new Event('input'));
+      fixture.detectChanges();
+
+      component.form.patchValue({ name: 'Numeric School' });
+      component.submit();
+      expect(mockService.createSchool).toHaveBeenCalledWith({
+        name: 'Numeric School',
+        allowedDomains: '',
+        settings: { maxUsers: 750 }
+      });
+
+      mockService.createSchool.mockClear();
+      input.value = '';
+      input.dispatchEvent(new Event('input'));
+      fixture.detectChanges();
+      component.submit();
+      expect(mockService.createSchool).toHaveBeenCalledWith({
+        name: 'Numeric School',
+        allowedDomains: '',
+        settings: {}
+      });
+    });
+
+    it('rejects whitespace-only name, non-integer maxUsers, and domains exceeding 1000 chars', async () => {
+      await setup(null);
+      const longDomains = Array.from({ length: 65 }, (_, i) => `department${i}.polytechnic.edu`).join(',');
+
+      component.form.patchValue({
+        name: '   ',
+        maxUsers: '12.5',
+        allowedDomains: longDomains
+      });
+      component.submit();
+
+      expect(mockService.createSchool).not.toHaveBeenCalled();
+      expect(component.fieldError('name')).toBe('The school name is required.');
+      expect(component.fieldError('maxUsers')).toBe('The user limit must be a whole number.');
+      expect(component.fieldError('allowedDomains')).toContain('1000 characters');
+    });
+
+    it('hides the form on loadError and reloads when route paramMap switches schools or modes', async () => {
+      await setup('school-1');
+      mockService.getSchoolById.mockReturnValueOnce(throwError(() => ({ status: 404 })));
+      mockService.extractErrorMessage.mockReturnValueOnce('School not found.');
+
+      component.loadSchool('school-missing');
+      fixture.detectChanges();
+
+      expect(component.loadError()).toBe('School not found.');
+      expect(fixture.nativeElement.querySelector('form')).toBeNull();
+
+      mockService.getSchoolById.mockReturnValueOnce(
+        of({ ...school, id: 'school-2', name: 'Second Campus', domains: ['second.edu'], settings: { theme: 'blue' } })
+      );
+      paramMap$.next(convertToParamMap({ id: 'school-2' }));
+      fixture.detectChanges();
+
+      expect(component.schoolId()).toBe('school-2');
+      expect(component.form.controls.name.value).toBe('Second Campus');
+      expect(component.preservedKeys()).toEqual(['theme']);
+
+      paramMap$.next(convertToParamMap({}));
+      fixture.detectChanges();
+
+      expect(component.isEditMode()).toBe(false);
+      expect(component.preservedKeys()).toEqual([]);
+      expect(component.form.controls.name.value).toBe('');
     });
   });
 });

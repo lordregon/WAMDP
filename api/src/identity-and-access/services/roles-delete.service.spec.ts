@@ -43,6 +43,8 @@ describe('IdentityAndAccessService - delete role (#46)', () => {
     id: 'role-1',
     name: 'TEACHING_ASSISTANT',
     scope: 'school',
+    // #52: the set the role granted, recorded as the before side of the deletion.
+    rolePermissions: [{ permission: { code: 'documents:read' } }, { permission: { code: 'rag:query' } }],
     createdAt: new Date('2026-11-01T10:00:00.000Z'),
     updatedAt: new Date('2026-11-01T10:00:00.000Z'),
     ...overrides,
@@ -99,6 +101,7 @@ describe('IdentityAndAccessService - delete role (#46)', () => {
         details: {
           role: 'TEACHING_ASSISTANT',
           scope: 'school',
+          permissions: ['documents:read', 'rag:query'],
           documentAccessRulesRemoved: 2,
           assignmentRecordsRemoved: 0,
         },
