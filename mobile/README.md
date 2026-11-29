@@ -1,56 +1,116 @@
-# Welcome to your Expo app 👋
+# Orvia — mobile app
 
-This is an [Expo](https://expo.dev) project created with [`create-expo-app`](https://www.npmjs.com/package/create-expo-app).
+React Native (Expo SDK 58) app for **students, staff and guests** of the platform. Platform and school
+administrators use the web portal; a staff member with the document-management permission also gets the
+Import screen here.
 
-## Get started
+Screens adapt to the signed-in person through **permissions**, never through a role name.
 
-1. Install dependencies
-
-   ```bash
-   npm install
-   ```
-
-2. Start the app
-
-   ```bash
-   npx expo start
-   ```
-
-In the output, you'll find options to open the app in a
-
-- [development build](https://docs.expo.dev/develop/development-builds/introduction/)
-- [Android emulator](https://docs.expo.dev/workflow/android-studio-emulator/)
-- [iOS simulator](https://docs.expo.dev/workflow/ios-simulator/)
-- [Expo Go](https://expo.dev/go), a limited sandbox for trying out app development with Expo
-
-You can start developing by editing the files inside the **app** directory. This project uses [file-based routing](https://docs.expo.dev/router/introduction).
-
-## Get a fresh project
-
-When you're ready, run:
+## Getting started
 
 ```bash
-npm run reset-project
+npm install
+npm run android      # Android emulator or device
+npm start            # dev server (then press "a" for Android)
 ```
 
-This command will move the starter code to the **app-example** directory and create a blank **app** directory where you can start developing.
+The API base URL comes from the environment, not from the code:
 
-### Other setup steps
+```bash
+# mobile/.env  (read by src/services/api/client.ts)
+EXPO_PUBLIC_API_URL=http://10.0.2.2:8084     # Android emulator; use the LAN IP on a device
+```
 
-- To set up ESLint for linting, run `npx expo lint`, or follow our guide on ["Using ESLint and Prettier"](https://docs.expo.dev/guides/using-eslint/)
-- If you'd like to set up unit testing, follow our guide on ["Unit Testing with Jest"](https://docs.expo.dev/develop/unit-testing/)
-- Learn more about the TypeScript setup in this template in our guide on ["Using TypeScript"](https://docs.expo.dev/guides/typescript/)
+## Architecture — MVVM
 
-## Learn more
+Four layers, one direction of dependency:
 
-To learn more about developing your project with Expo, look at the following resources:
+```
+route (src/app/**)  →  view (src/views/**)  →  view-model (src/view-models/**)  →  service (src/services/**)
+                              ↑                                                    ↓
+                        components/ui                                      models (src/models)
+```
 
-- [Expo documentation](https://docs.expo.dev/): Learn fundamentals, or go into advanced topics with our [guides](https://docs.expo.dev/guides).
-- [Learn Expo tutorial](https://docs.expo.dev/tutorial/introduction/): Follow a step-by-step tutorial where you'll create a project that runs on Android, iOS, and the web.
+| Layer | Folder | Rule |
+|---|---|---|
+| **Route** | `src/app/` | Only expo-router files. A route renders one view and reads its params; no state, no fetching. |
+| **View** | `src/views/<feature>/` | Presentation only: it renders what the view-model gives it and calls its actions. It never calls a service. |
+| **View-model** | `src/view-models/<feature>/` | A hook per screen (`useChatListViewModel`, `useSpaceDocumentsViewModel`…). It owns the state, derives what the view shows and calls services. |
+| **Model** | `src/models/` | Domain types (`Chat`, `DocumentItem`, `Space`, `SavedAnswer`, `ScreenState`…), mirroring the API. No logic. |
+| **Service** | `src/services/` | What talks to the outside: `api/client.ts` (HTTP), `auth/` (who is signed in), `storage/schema.ts` (SQLite), `permissions.ts` (what they may do). |
 
-## Join the community
+Cross-feature pieces live in `src/components/` (`ui/` the kit, `brand/` the logo, `chat/` and `markdown/`
+the conversation widgets kept from the template) and in `src/theme/` (colours, fonts, theme provider).
 
-Join our community of developers creating universal apps.
+Rules of the house:
 
-- [Expo on GitHub](https://github.com/expo/expo): View our open source platform and contribute.
-- [Discord community](https://chat.expo.dev): Chat with Expo users and ask questions.
+- **A view never imports a service** — if a screen needs data, the view-model exposes it.
+- **A view-model never imports React Native UI** — it returns plain data and callbacks.
+- **A route never holds logic** — it maps URL params to the view.
+
+## Screens and the tab bar
+
+The tab bar is built from `src/services/permissions.ts`: each tab declares the permission it needs and
+`visibleTabs(role)` filters them.
+
+| Tab | Permission | Student | Guest | Staff | Staff + `documents:manage` |
+|---|---|:--:|:--:|:--:|:--:|
+| Chat (assistant) | — | ✅ | ✅ | ✅ | ✅ |
+| Library (spaces → documents → viewer) | `documents:read` | ✅ | ✅ | ✅ | ✅ |
+| Import (file → processing) | `import:use` | — | — | — | ✅ |
+| Saved answers | `answers:save` | ✅ | — | ✅ | ✅ |
+| Profile | — | ✅ | ✅ | ✅ | ✅ |
+
+Detail screens are pushed over the tabs: `chat/[id]`, `library/[spaceId]`,
+`library/document/[documentId]`. Profile also lists the rights ("Import de documents", "Lecture hors
+ligne", "Enregistrer des réponses") and holds the two preferences: **language (FR/EN)** and **appearance
+(system/light/dark)**.
+
+### Reviewing the variants
+
+There is no sign-in yet. Profile has a **demo role** switch (Étudiant / Invité / Personnel / Personnel –
+gestion de documents) that changes the visible tabs and screens on the spot. Every list also has a small
+**state switcher** (Normal / Vide / Chargement / Erreur) to review those layouts. Both go away with the
+data integration.
+
+## Brand and theme
+
+- `assets/brand/orvia-wordmark.png` and `orvia-mark.png` come from the web portal
+  (`web/public/assets/images/logo.png`), so the app and the portal show the same logo.
+- The app icon, Android adaptive icon, monochrome icon, splash and web favicon are generated from those
+  files (`assets/images/`).
+- Fonts: **Glacial Indifference**, the family of the portal (`assets/fonts/`), loaded with `expo-font` in
+  `src/app/_layout.tsx`. Titles, buttons and the brand use it; body copy and chat messages keep the system
+  font for legibility.
+- Colours: the palette of the portal (`#096DD9` primary, `#023B95` deep blue, its success/danger/warning
+  badges). They exist twice on purpose — `src/theme/tokens.ts` for JavaScript and `src/global.css` as
+  Tailwind tokens — with the same values.
+
+## Internationalisation
+
+French first, English too. Dictionaries are in `src/i18n/dictionaries.ts`; `src/i18n/index.tsx` provides
+`useI18n()` (`t.chat.emptyTitle`, `language`, `setLanguage`). French is the default and the fallback, and
+the language is chosen in Profile. No device-locale detection yet.
+
+## What is real and what is not (issue #131 scope)
+
+This issue is **screens and structure only**: no authentication, no API call, no database.
+
+| Piece | State |
+|---|---|
+| Routes, views, view-models, models, UI kit, theme, fonts, logo, i18n, permissions | Working |
+| Data on the screens | `src/demo/demo-data.ts` (demo school, groups, documents, conversations, saved answers) |
+| Session | Demo role (`src/services/auth/session.ts`); the Google button only opens the tabs |
+| API client | `src/services/api/client.ts`: base URL from the environment, one stubbed `getHealth()` |
+| SQLite | `src/services/storage/schema.ts`: the tables and indexes, nothing executed yet |
+| Import | The picker, the chosen file and the three processing steps are visual |
+
+The next issues plug in behind these layers: authentication, conversation streaming, documents and offline
+sync, import, saved answers.
+
+## Checks
+
+```bash
+npm run typecheck   # tsc --noEmit
+npm run lint        # expo lint
+```

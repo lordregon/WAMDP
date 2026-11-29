@@ -5,22 +5,34 @@
 @import "uniwind";
 @import "./sf.css";
 
-
-/* ─── Design Tokens ─── */
-
+/*
+ * Design tokens of the Orvia app — the palette of the web portal.
+ * Primary #096DD9, the deep #023B95 of the logo gradient, the badge colours of the portal
+ * (success/danger/warning), and the same greys as surfaces. `src/theme/tokens.ts` holds the same
+ * values for the places that need a colour in JavaScript (icons, the tab bar).
+ */
 :root {
-  
   @variant light {
-    --app-background: oklch(0.985 0 0);
-    --app-foreground: oklch(0.12 0 0);
-    --app-card: oklch(1 0 0);
-    --app-user-bubble: oklch(0.95 0.003 100);
-    --app-muted: oklch(0.955 0 0);
-    --app-muted-foreground: oklch(0.55 0 0);
-    --app-border: oklch(0.88 0 0);
-    --app-secondary: oklch(0.96 0 0);
-    --app-accent: oklch(0.94 0 0);
-    --app-sidebar: oklch(0.97 0 0);
+    --app-background: #f7f8fa;
+    --app-foreground: #121417;
+    --app-card: #ffffff;
+    --app-user-bubble: #e8f1fc;
+    --app-muted: #f1f3f5;
+    --app-muted-foreground: #6b7280;
+    --app-border: #e3e6ea;
+    --app-secondary: #f1f3f5;
+    --app-accent: #e8f1fc;
+    --app-sidebar: #ffffff;
+    --app-primary: #096dd9;
+    --app-primary-deep: #023b95;
+    --app-primary-soft: #e8f1fc;
+    --app-success: #15803d;
+    --app-success-soft: #e7f6ec;
+    --app-danger: #b91c1c;
+    --app-danger-soft: #fdecec;
+    --app-warning: #b45309;
+    --app-warning-soft: #fdf3e3;
+    --app-preview: #edeff2;
     --app-shadow-card: 0 1px 3px oklch(0 0 0 / 0.06), 0 1px 2px oklch(0 0 0 / 0.04);
     --app-shadow-float: 0 4px 16px oklch(0 0 0 / 0.08), 0 1px 4px oklch(0 0 0 / 0.04);
     --app-shadow-composer: 0 2px 8px oklch(0 0 0 / 0.06), 0 0 0 1px oklch(0 0 0 / 0.03);
@@ -28,23 +40,32 @@
   }
 
   @variant dark {
-    --app-background: oklch(0.195 0 0);
-    --app-foreground: oklch(0.94 0 0);
-    --app-card: oklch(0.225 0 0);
-    --app-user-bubble: oklch(0.14 0 0);
-    --app-muted: oklch(0.27 0 0);
-    --app-muted-foreground: oklch(0.6 0 0);
-    --app-border: oklch(0.32 0 0);
-    --app-secondary: oklch(0.25 0 0);
-    --app-accent: oklch(0.28 0 0);
-    --app-sidebar: oklch(0.175 0 0);
+    --app-background: #101214;
+    --app-foreground: #eceef1;
+    --app-card: #181b1f;
+    --app-user-bubble: #15263a;
+    --app-muted: #20242a;
+    --app-muted-foreground: #9ba3ae;
+    --app-border: #2a2f36;
+    --app-secondary: #1d2126;
+    --app-accent: #15263a;
+    --app-sidebar: #14171a;
+    --app-primary: #4c9ef5;
+    --app-primary-deep: #0b2a5b;
+    --app-primary-soft: #15263a;
+    --app-success: #4ade80;
+    --app-success-soft: #122a1b;
+    --app-danger: #f87171;
+    --app-danger-soft: #2a1414;
+    --app-warning: #fbbf24;
+    --app-warning-soft: #2a2010;
+    --app-preview: #20242a;
     --app-shadow-card: 0 1px 3px oklch(0 0 0 / 0.2), 0 1px 2px oklch(0 0 0 / 0.15);
     --app-shadow-float: 0 4px 16px oklch(0 0 0 / 0.3), 0 1px 4px oklch(0 0 0 / 0.2);
     --app-shadow-composer: 0 2px 8px oklch(0 0 0 / 0.2), 0 0 0 1px oklch(0 0 0 / 0.1);
     --app-shadow-composer-focus: 0 4px 16px oklch(0 0 0 / 0.3), 0 0 0 1px oklch(0 0 0 / 0.15);
   }
 }
-
 
 @theme {
   --color-background: var(--app-background);
@@ -57,11 +78,25 @@
   --color-secondary: var(--app-secondary);
   --color-accent: var(--app-accent);
   --color-sidebar: var(--app-sidebar);
+  --color-primary: var(--app-primary);
+  --color-primary-deep: var(--app-primary-deep);
+  --color-primary-soft: var(--app-primary-soft);
+  --color-success: var(--app-success);
+  --color-success-soft: var(--app-success-soft);
+  --color-danger: var(--app-danger);
+  --color-danger-soft: var(--app-danger-soft);
+  --color-warning: var(--app-warning);
+  --color-warning-soft: var(--app-warning-soft);
+  --color-preview: var(--app-preview);
 
   --shadow-card: var(--app-shadow-card);
   --shadow-float: var(--app-shadow-float);
   --shadow-composer: var(--app-shadow-composer);
   --shadow-composer-focus: var(--app-shadow-composer-focus);
+
+  /* Glacial Indifference, the family of the web portal. */
+  --font-brand: "Glacial-Bold", system-ui, sans-serif;
+  --font-brand-regular: "Glacial-Regular", system-ui, sans-serif;
 
   --animate-fade-up: fade-up 0.25s cubic-bezier(0.22, 1, 0.36, 1);
   --animate-shimmer: shimmer 2s infinite linear;
@@ -85,18 +120,6 @@
   100% {
     background-position: 200% 0;
   }
-}
-
-
-/* Sidebar toggle icon swap on hover */
-.sidebar-toggle-hover {
-  display: none;
-}
-.sidebar-toggle-btn:hover .sidebar-toggle-default {
-  display: none;
-}
-.sidebar-toggle-btn:hover .sidebar-toggle-hover {
-  display: flex;
 }
 
 @media android {
