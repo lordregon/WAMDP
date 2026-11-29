@@ -1,11 +1,14 @@
 import { CommonModule } from '@angular/common';
-import { Component, OnInit, computed, inject, signal } from '@angular/core';
+import { Component, DestroyRef, OnInit, computed, effect, inject, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { Router, RouterModule } from '@angular/router';
 import { IconDirective, IconService } from '@ant-design/icons-angular';
 import { FallOutline, RiseOutline } from '@ant-design/icons-angular/icons';
 import { NgbDropdownModule } from '@ng-bootstrap/ng-bootstrap';
 import { GoeyToastService } from 'goey-toast-angular';
+import { EMPTY, Subject, catchError, forkJoin, of, switchMap } from 'rxjs';
+import { sessionGrantsInSchool } from '../../../documents/shared/api-permissions.util';
 import { CardComponent } from '../../../theme/shared/components/card/card.component';
 import { PortalSessionService } from '../../services/portal-session.service';
 import { ConfirmationModalComponent } from '../components/confirmation-modal/confirmation-modal.component';
@@ -38,11 +41,20 @@ export class UserListComponent implements OnInit {
   private readonly userService = inject(UserManagementService);
   private readonly iconService = inject(IconService);
   private readonly toast = inject(GoeyToastService);
+  private readonly destroyRef = inject(DestroyRef);
   readonly session = inject(PortalSessionService);
+
+  private readonly loadUsersTrigger$ = new Subject<void>();
+  private readonly loadCountersTrigger$ = new Subject<void>();
+  private isAdjustingPage = false;
+  private schoolSyncInitialized = false;
+  private searchDebounceTimer?: ReturnType<typeof setTimeout>;
+  private successTimer?: ReturnType<typeof setTimeout>;
 
   // Users data
   readonly users = signal<UserEntity[]>([]);
   readonly totalUsers = signal<number>(0);
+  readonly overallTotal = signal<number>(0);
   readonly currentPage = signal<number>(1);
   readonly pageSize = signal<number>(10);
   readonly totalPages = signal<number>(1);
@@ -87,10 +99,112 @@ export class UserListComponent implements OnInit {
   readonly modalAction = signal<'suspend' | 'reactivate' | null>(null);
   readonly modalLoading = signal<boolean>(false);
 
-  private searchDebounceTimer?: ReturnType<typeof setTimeout>;
-
   constructor() {
     this.iconService.addIcon(...[RiseOutline, FallOutline]);
+
+    this.destroyRef.onDestroy(() => {
+      if (this.searchDebounceTimer) {
+        clearTimeout(this.searchDebounceTimer);
+        this.searchDebounceTimer = undefined;
+      }
+      if (this.successTimer) {
+        clearTimeout(this.successTimer);
+        this.successTimer = undefined;
+      }
+    });
+
+    this.loadUsersTrigger$
+      .pipe(
+        switchMap(() => {
+          if (this.users().length === 0) {
+            this.isInitialLoading.set(true);
+          } else {
+            this.isUpdating.set(true);
+          }
+          this.errorMessage.set('');
+
+          return this.userService
+            .getUsers({
+              page: this.currentPage(),
+              limit: this.pageSize(),
+              status: this.selectedStatus(),
+              search: this.searchTerm(),
+              ...(this.effectiveSchoolId ? { schoolId: this.effectiveSchoolId } : {}),
+              ...(this.selectedRole() !== 'ALL' ? { role: this.selectedRole() } : {}),
+              sortBy: this.sortBy(),
+              sortOrder: this.sortOrder()
+            })
+            .pipe(
+              catchError((error) => {
+                this.isInitialLoading.set(false);
+                this.isUpdating.set(false);
+                this.isLoading.set(false);
+                const msg = this.userService.extractErrorMessage(error, 'Failed to retrieve users.');
+                this.errorMessage.set(msg);
+                this.toast.error('Failed to load users', { description: msg });
+                return EMPTY;
+              })
+            );
+        }),
+        takeUntilDestroyed(this.destroyRef)
+      )
+      .subscribe((res: PaginatedUsers) => {
+        const nextTotalPages = res.totalPages || Math.ceil(res.total / res.limit) || 1;
+        if (!this.isAdjustingPage && res.data.length === 0 && res.total > 0 && res.page > nextTotalPages) {
+          this.isAdjustingPage = true;
+          this.currentPage.set(nextTotalPages);
+          this.loadUsersTrigger$.next();
+          return;
+        }
+        this.isAdjustingPage = false;
+
+        this.users.set(res.data);
+        this.totalUsers.set(res.total);
+        if (this.searchTerm().trim() === '' && this.selectedStatus() === 'ALL' && this.selectedRole() === 'ALL') {
+          this.overallTotal.set(res.total);
+        }
+        this.currentPage.set(res.page);
+        this.pageSize.set(res.limit);
+        this.totalPages.set(nextTotalPages);
+        this.isInitialLoading.set(false);
+        this.isUpdating.set(false);
+        this.isLoading.set(false);
+      });
+
+    this.loadCountersTrigger$
+      .pipe(
+        switchMap(() => {
+          const schoolFilter = this.effectiveSchoolId ? { schoolId: this.effectiveSchoolId } : {};
+          return forkJoin({
+            active: this.userService.getUsers({ ...schoolFilter, status: 'ACTIVE', limit: 1 }).pipe(catchError(() => of(null))),
+            suspended: this.userService
+              .getUsers({ ...schoolFilter, status: 'SUSPENDED', limit: 1 })
+              .pipe(catchError(() => of(null))),
+            invited: this.userService.getUsers({ ...schoolFilter, status: 'INVITED', limit: 1 }).pipe(catchError(() => of(null)))
+          });
+        }),
+        takeUntilDestroyed(this.destroyRef)
+      )
+      .subscribe(({ active, suspended, invited }) => {
+        if (active) this.activeCount.set(active.total);
+        if (suspended) this.suspendedCount.set(suspended.total);
+        if (invited) this.invitedCount.set(invited.total);
+      });
+
+    effect(() => {
+      this.session.activeSchoolId();
+      if (!this.schoolSyncInitialized) {
+        this.schoolSyncInitialized = true;
+        return;
+      }
+      if (!this.session.isPlatformAdmin()) {
+        this.selectedRole.set('ALL');
+        this.currentPage.set(1);
+        this.loadFilterLookups();
+        this.loadUsers();
+        this.loadCounters();
+      }
+    });
   }
 
   ngOnInit(): void {
@@ -100,22 +214,26 @@ export class UserListComponent implements OnInit {
   }
 
   loadFilterLookups(): void {
-    const activeSchool = this.session.isPlatformAdmin()
-      ? undefined
-      : (this.session.activeSchoolId() ?? undefined);
+    const activeSchool = this.effectiveSchoolId;
 
     if (typeof this.userService.getAssignableRoles === 'function') {
-      this.userService.getAssignableRoles(activeSchool).subscribe({
-        next: (roles) => this.rawRoles.set(roles),
-        error: () => {}
-      });
+      this.userService
+        .getAssignableRoles(activeSchool)
+        .pipe(takeUntilDestroyed(this.destroyRef))
+        .subscribe({
+          next: (roles) => this.rawRoles.set(roles),
+          error: () => {}
+        });
     }
 
     if (this.session.isPlatformAdmin() && typeof this.userService.getSchools === 'function') {
-      this.userService.getSchools().subscribe({
-        next: (schools) => this.schools.set(schools),
-        error: () => {}
-      });
+      this.userService
+        .getSchools()
+        .pipe(takeUntilDestroyed(this.destroyRef))
+        .subscribe({
+          next: (schools) => this.schools.set(schools),
+          error: () => {}
+        });
     }
   }
 
@@ -128,60 +246,11 @@ export class UserListComponent implements OnInit {
   }
 
   loadUsers(): void {
-    if (this.users().length === 0) {
-      this.isInitialLoading.set(true);
-    } else {
-      this.isUpdating.set(true);
-    }
-    this.errorMessage.set('');
-
-    this.userService
-      .getUsers({
-        page: this.currentPage(),
-        limit: this.pageSize(),
-        status: this.selectedStatus(),
-        search: this.searchTerm(),
-        ...(this.effectiveSchoolId ? { schoolId: this.effectiveSchoolId } : {}),
-        ...(this.selectedRole() !== 'ALL' ? { role: this.selectedRole() } : {}),
-        sortBy: this.sortBy(),
-        sortOrder: this.sortOrder()
-      })
-      .subscribe({
-        next: (res: PaginatedUsers) => {
-          this.users.set(res.data);
-          this.totalUsers.set(res.total);
-          this.currentPage.set(res.page);
-          this.pageSize.set(res.limit);
-          this.totalPages.set(res.totalPages || Math.ceil(res.total / res.limit) || 1);
-          this.isInitialLoading.set(false);
-          this.isUpdating.set(false);
-          this.isLoading.set(false);
-        },
-        error: (error) => {
-          this.isInitialLoading.set(false);
-          this.isUpdating.set(false);
-          this.isLoading.set(false);
-          const msg = this.userService.extractErrorMessage(error, 'Failed to retrieve users.');
-          this.errorMessage.set(msg);
-          this.toast.error('Failed to load users', { description: msg });
-        }
-      });
+    this.loadUsersTrigger$.next();
   }
 
   loadCounters(): void {
-    const schoolFilter = this.effectiveSchoolId ? { schoolId: this.effectiveSchoolId } : {};
-    this.userService.getUsers({ ...schoolFilter, status: 'ACTIVE', limit: 1 }).subscribe({
-      next: (res) => this.activeCount.set(res.total),
-      error: () => {}
-    });
-    this.userService.getUsers({ ...schoolFilter, status: 'SUSPENDED', limit: 1 }).subscribe({
-      next: (res) => this.suspendedCount.set(res.total),
-      error: () => {}
-    });
-    this.userService.getUsers({ ...schoolFilter, status: 'INVITED', limit: 1 }).subscribe({
-      next: (res) => this.invitedCount.set(res.total),
-      error: () => {}
-    });
+    this.loadCountersTrigger$.next();
   }
 
   onSearchChange(term: string): void {
@@ -196,6 +265,10 @@ export class UserListComponent implements OnInit {
   }
 
   clearSearch(): void {
+    if (this.searchDebounceTimer) {
+      clearTimeout(this.searchDebounceTimer);
+      this.searchDebounceTimer = undefined;
+    }
     this.searchTerm.set('');
     this.currentPage.set(1);
     this.loadUsers();
@@ -211,6 +284,7 @@ export class UserListComponent implements OnInit {
   onSchoolFilterChange(schoolId: string): void {
     this.selectedSchoolId.set(schoolId);
     this.currentPage.set(1);
+    this.loadFilterLookups();
     this.loadUsers();
     this.loadCounters();
   }
@@ -235,11 +309,16 @@ export class UserListComponent implements OnInit {
    * Sorting is left alone: it is not a filter, and resetting it would hide the column the user picked.
    */
   resetFilters(): void {
+    if (this.searchDebounceTimer) {
+      clearTimeout(this.searchDebounceTimer);
+      this.searchDebounceTimer = undefined;
+    }
     this.searchTerm.set('');
     this.selectedStatus.set('ALL');
     this.selectedRole.set('ALL');
     this.selectedSchoolId.set('');
     this.currentPage.set(1);
+    this.loadFilterLookups();
     this.loadUsers();
     this.loadCounters();
   }
@@ -299,15 +378,35 @@ export class UserListComponent implements OnInit {
     return true;
   }
 
+  /** True when the signed-in administrator holds `users:update` for the target user's school(s). */
+  canEditUser(target: UserEntity): boolean {
+    if (!this.canTouchUser(target)) return false;
+    return this.grantsForTarget(target, 'users:update');
+  }
+
   /**
    * True when the signed-in administrator may suspend or reactivate `target` (#94):
-   * nobody can suspend their own account, and school admins cannot act on higher-level admins.
+   * nobody can suspend their own account, and school admins need `users:suspend` in the target's school.
    */
   canChangeUserStatus(target: UserEntity): boolean {
     if (!this.canTouchUser(target)) return false;
     const currentUserId = this.session.user()?.id;
     if (currentUserId && target.id === currentUserId) return false;
-    return this.session.hasPermission('users:suspend');
+    return this.grantsForTarget(target, 'users:suspend');
+  }
+
+  private grantsForTarget(target: UserEntity, permission: string): boolean {
+    if (!this.session.user() || this.session.isPlatformAdmin()) {
+      return this.session.hasPermission(permission);
+    }
+    const targetSchools = [
+      ...new Set((target.assignments ?? []).map((a) => a.schoolId).filter((id): id is string => Boolean(id)))
+    ];
+    if (targetSchools.length > 0) {
+      return targetSchools.some((schoolId) => sessionGrantsInSchool(this.session, schoolId, permission));
+    }
+    const fallbackSchool = this.effectiveSchoolId ?? this.session.activeSchoolId();
+    return sessionGrantsInSchool(this.session, fallbackSchool, permission);
   }
 
   getStatusBadgeClass(status?: string): string {
@@ -325,12 +424,14 @@ export class UserListComponent implements OnInit {
 
   openSuspendModal(user: UserEntity, event: Event): void {
     event.stopPropagation();
+    if (!this.canChangeUserStatus(user)) return;
     this.targetUser.set(user);
     this.modalAction.set('suspend');
   }
 
   openReactivateModal(user: UserEntity, event: Event): void {
     event.stopPropagation();
+    if (!this.canChangeUserStatus(user)) return;
     this.targetUser.set(user);
     this.modalAction.set('reactivate');
   }
@@ -344,54 +445,62 @@ export class UserListComponent implements OnInit {
   confirmModalAction(): void {
     const user = this.targetUser();
     const action = this.modalAction();
-    if (!user || !action || this.modalLoading()) return;
+    if (!user || !action || this.modalLoading() || !this.canChangeUserStatus(user)) return;
 
     this.modalLoading.set(true);
     this.successMessage.set('');
     this.errorMessage.set('');
 
     if (action === 'suspend') {
-      this.userService.suspendUser(user.id).subscribe({
-        next: (updatedUser) => {
-          this.updateUserInList(updatedUser);
-          this.modalLoading.set(false);
-          this.closeModal();
-          this.successMessage.set(`User ${user.fullName} suspended successfully.`);
-          this.toast.success(`User ${user.fullName} suspended`, {
-            description: 'Account access blocked and all active sessions revoked.'
-          });
-          this.loadCounters();
-          setTimeout(() => this.successMessage.set(''), 4000);
-        },
-        error: (error) => {
-          this.modalLoading.set(false);
-          this.closeModal();
-          const msg = this.userService.extractErrorMessage(error, 'Failed to suspend user.');
-          this.errorMessage.set(msg);
-          this.toast.error('Action Failed', { description: msg });
-        }
-      });
+      this.userService
+        .suspendUser(user.id)
+        .pipe(takeUntilDestroyed(this.destroyRef))
+        .subscribe({
+          next: (updatedUser) => {
+            this.updateUserInList(updatedUser);
+            this.modalLoading.set(false);
+            this.closeModal();
+            this.successMessage.set(`User ${user.fullName} suspended successfully.`);
+            this.toast.success(`User ${user.fullName} suspended`, {
+              description: 'Account access blocked and all active sessions revoked.'
+            });
+            this.loadCounters();
+            if (this.successTimer) clearTimeout(this.successTimer);
+            this.successTimer = setTimeout(() => this.successMessage.set(''), 4000);
+          },
+          error: (error) => {
+            this.modalLoading.set(false);
+            this.closeModal();
+            const msg = this.userService.extractErrorMessage(error, 'Failed to suspend user.');
+            this.errorMessage.set(msg);
+            this.toast.error('Action Failed', { description: msg });
+          }
+        });
     } else {
-      this.userService.reactivateUser(user.id).subscribe({
-        next: (updatedUser) => {
-          this.updateUserInList(updatedUser);
-          this.modalLoading.set(false);
-          this.closeModal();
-          this.successMessage.set(`User ${user.fullName} reactivated successfully.`);
-          this.toast.success(`User ${user.fullName} reactivated`, {
-            description: 'Account access has been restored.'
-          });
-          this.loadCounters();
-          setTimeout(() => this.successMessage.set(''), 4000);
-        },
-        error: (error) => {
-          this.modalLoading.set(false);
-          this.closeModal();
-          const msg = this.userService.extractErrorMessage(error, 'Failed to reactivate user.');
-          this.errorMessage.set(msg);
-          this.toast.error('Action Failed', { description: msg });
-        }
-      });
+      this.userService
+        .reactivateUser(user.id)
+        .pipe(takeUntilDestroyed(this.destroyRef))
+        .subscribe({
+          next: (updatedUser) => {
+            this.updateUserInList(updatedUser);
+            this.modalLoading.set(false);
+            this.closeModal();
+            this.successMessage.set(`User ${user.fullName} reactivated successfully.`);
+            this.toast.success(`User ${user.fullName} reactivated`, {
+              description: 'Account access has been restored.'
+            });
+            this.loadCounters();
+            if (this.successTimer) clearTimeout(this.successTimer);
+            this.successTimer = setTimeout(() => this.successMessage.set(''), 4000);
+          },
+          error: (error) => {
+            this.modalLoading.set(false);
+            this.closeModal();
+            const msg = this.userService.extractErrorMessage(error, 'Failed to reactivate user.');
+            this.errorMessage.set(msg);
+            this.toast.error('Action Failed', { description: msg });
+          }
+        });
     }
   }
 
