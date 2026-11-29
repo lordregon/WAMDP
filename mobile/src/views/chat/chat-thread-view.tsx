@@ -1,5 +1,5 @@
-import { useRef, useState } from "react";
-import { KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, TextInput, View } from "react-native";
+import { useEffect, useRef, useState } from "react";
+import { Pressable, ScrollView, Text, TextInput, View } from "react-native";
 import { Menu, Send, WifiOff } from "lucide-react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -12,6 +12,7 @@ import { FONTS } from "@/theme/fonts";
 import { RADIUS } from "@/theme/tokens";
 import { useChatThreadViewModel } from "@/view-models/chat/use-chat-view-model";
 import { ChatHistoryDrawer } from "./chat-history-drawer";
+import { useKeyboardHeight } from "@/hooks/use-keyboard-height";
 
 /**
  * One conversation (#131): the chat thread as it looks today, dressed in the Orvia theme — assistant
@@ -26,9 +27,18 @@ export function ChatThreadView({ chatId }: { chatId: string }) {
   const scrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
   const [offline] = useState(true);
   const [drawerOpen, setDrawerOpen] = useState(false);
+  // Edge-to-edge: the keyboard overlays the window, so the composer is lifted by its height (#131).
+  const keyboardHeight = useKeyboardHeight();
+
+  // Opening the keyboard moves the whole thread up: keep the last message in view.
+  useEffect(() => {
+    if (keyboardHeight === 0) return;
+    const timer = setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 80);
+    return () => clearTimeout(timer);
+  }, [keyboardHeight]);
 
   return (
-    <View style={{ flex: 1, backgroundColor: colors.background }}>
+    <View style={{ flex: 1, backgroundColor: colors.background, paddingBottom: keyboardHeight }}>
       <View style={{ paddingTop: insets.top + 6, paddingHorizontal: 12, paddingBottom: 10, flexDirection: "row", alignItems: "center", gap: 8 }}>
         <Pressable
           onPress={() => setDrawerOpen(true)}
@@ -54,15 +64,12 @@ export function ChatThreadView({ chatId }: { chatId: string }) {
         ) : null}
       </View>
 
-      <KeyboardAvoidingView
-        style={{ flex: 1 }}
-        behavior={Platform.OS === "ios" ? "padding" : undefined}
-        keyboardVerticalOffset={Platform.OS === "ios" ? 8 : 0}
-      >
+      <View style={{ flex: 1 }}>
         <ScrollView
           ref={scrollRef}
           contentContainerStyle={{ padding: 16, gap: 14, paddingBottom: 24 }}
           onContentSizeChange={() => scrollRef.current?.scrollToEnd({ animated: false })}
+          keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
         >
           {messages.map((message) =>
@@ -102,7 +109,7 @@ export function ChatThreadView({ chatId }: { chatId: string }) {
         <View
           style={{
             paddingHorizontal: 16,
-            paddingBottom: insets.bottom + 10,
+            paddingBottom: keyboardHeight > 0 ? 10 : insets.bottom + 10,
             paddingTop: 8,
             borderTopWidth: 1,
             borderColor: colors.border,
@@ -150,7 +157,7 @@ export function ChatThreadView({ chatId }: { chatId: string }) {
             <Text style={{ fontSize: 11, color: colors.textMuted, marginTop: 6, textAlign: "center" }}>{t.chat.offlineNote}</Text>
           ) : null}
         </View>
-      </KeyboardAvoidingView>
+      </View>
 
       <ChatHistoryDrawer open={drawerOpen} onClose={() => setDrawerOpen(false)} />
     </View>

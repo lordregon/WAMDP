@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, TextInput, View, useWindowDimensions } from "react-native";
+import { Pressable, ScrollView, Text, TextInput, View, useWindowDimensions } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Menu, Plus, Send } from "lucide-react-native";
 
@@ -11,6 +11,7 @@ import { useTheme } from "@/theme/theme-provider";
 import { FONTS } from "@/theme/fonts";
 import { RADIUS } from "@/theme/tokens";
 import { useSession } from "@/services/auth/session-provider";
+import { useKeyboardHeight } from "@/hooks/use-keyboard-height";
 import { ChatHistoryDrawer } from "./chat-history-drawer";
 
 /**
@@ -26,11 +27,13 @@ export function NewChatView() {
   const { session } = useSession();
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [question, setQuestion] = useState("");
+  // Edge-to-edge: the keyboard overlays the window, so the composer is lifted by its height (#131).
+  const keyboardHeight = useKeyboardHeight();
 
   const suggestions = t.chat.suggestions;
 
   return (
-    <View style={{ flex: 1, backgroundColor: colors.background }}>
+    <View style={{ flex: 1, backgroundColor: colors.background, paddingBottom: keyboardHeight }}>
       <View
         style={{
           paddingTop: insets.top + 6,
@@ -73,7 +76,7 @@ export function NewChatView() {
         </Pressable>
       </View>
 
-      <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
+      <View style={{ flex: 1 }}>
         <ScrollView contentContainerStyle={{ flexGrow: 1, justifyContent: "center", paddingHorizontal: 24, paddingVertical: 24 }} showsVerticalScrollIndicator={false}>
           <View style={{ alignItems: "center", gap: 10 }}>
             <OrviaMark size={56} />
@@ -122,7 +125,7 @@ export function NewChatView() {
         <View
           style={{
             paddingHorizontal: 16,
-            paddingBottom: insets.bottom + 10,
+            paddingBottom: keyboardHeight > 0 ? 10 : insets.bottom + 10,
             paddingTop: 8,
             borderTopWidth: 1,
             borderColor: colors.border,
@@ -167,7 +170,7 @@ export function NewChatView() {
             </Pressable>
           </View>
         </View>
-      </KeyboardAvoidingView>
+      </View>
 
       <ChatHistoryDrawer open={drawerOpen} onClose={() => setDrawerOpen(false)} />
     </View>
