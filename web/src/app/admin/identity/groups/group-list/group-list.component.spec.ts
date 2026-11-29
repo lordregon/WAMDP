@@ -156,4 +156,80 @@ describe('GroupListComponent (#54)', () => {
     expect(component.groupToDelete()).toBeNull();
     expect(mockGroups.getGroups).toHaveBeenCalled();
   });
+
+  it('keeps overallTotal unfiltered, resets filters in one call, and clamps past-end empty pages', async () => {
+    await setup();
+    expect(component.overallTotal()).toBe(2);
+
+    mockGroups.getGroups.mockReturnValueOnce(of({ data: [groups[1]], total: 1, page: 1, limit: 10, totalPages: 1 }));
+    component.setTypeFilter('department');
+    expect(component.totalGroups()).toBe(1);
+    expect(component.overallTotal()).toBe(2);
+
+    component.searchTerm.set('phys');
+    mockGroups.getGroups.mockClear();
+    component.resetFilters();
+    expect(component.searchTerm()).toBe('');
+    expect(component.selectedType()).toBe('ALL');
+    expect(component.selectedSchoolId()).toBe('');
+    expect(mockGroups.getGroups).toHaveBeenCalledTimes(1);
+
+    mockGroups.getGroups.mockClear();
+    mockGroups.getGroups
+      .mockReturnValueOnce(of({ data: [], total: 12, page: 4, limit: 10, totalPages: 2 }))
+      .mockReturnValueOnce(of({ data: [groups[0]], total: 12, page: 2, limit: 10, totalPages: 2 }));
+    component.currentPage.set(4);
+    component.loadGroups();
+    expect(component.currentPage()).toBe(2);
+    expect(mockGroups.getGroups).toHaveBeenCalledTimes(2);
+  });
+
+  it('scopes edit/delete/members actions per school and reacts to activeSchoolId changes', async () => {
+    await setup();
+    session.setUser({
+      id: 'multi-sa',
+      email: 'multi@school.edu',
+      fullName: 'Multi Admin',
+      status: 'ACTIVE',
+      role: 'SCHOOL_ADMIN',
+      permissions: ['groups:read', 'groups:create', 'groups:update', 'groups:delete', 'groups:manage_members'],
+      schoolIds: ['school-1', 'school-2'],
+      schools: [
+        { id: 'school-1', name: 'School 1', status: 'active' },
+        { id: 'school-2', name: 'School 2', status: 'active' }
+      ],
+      isPlatformAdmin: false,
+      assignments: [
+        {
+          role: 'SCHOOL_ADMIN',
+          scope: 'school',
+          schoolId: 'school-1',
+          schoolName: 'School 1',
+          groupId: null,
+          permissions: ['groups:read', 'groups:create', 'groups:update', 'groups:delete', 'groups:manage_members']
+        },
+        {
+          role: 'CONTENT_MANAGER',
+          scope: 'school',
+          schoolId: 'school-2',
+          schoolName: 'School 2',
+          groupId: null,
+          permissions: ['groups:read']
+        }
+      ]
+    });
+
+    expect(component.canEditGroup('school-1')).toBe(true);
+    expect(component.canDeleteGroup('school-1')).toBe(true);
+    expect(component.canManageGroupMembers('school-1')).toBe(true);
+    expect(component.canEditGroup('school-2')).toBe(false);
+    expect(component.canDeleteGroup('school-2')).toBe(false);
+    expect(component.canManageGroupMembers('school-2')).toBe(false);
+
+    mockGroups.getGroups.mockClear();
+    session.selectSchool('school-2');
+    fixture.detectChanges();
+    expect(component.selectedSchoolId()).toBe('school-2');
+    expect(mockGroups.getGroups).toHaveBeenCalledWith(expect.objectContaining({ schoolId: 'school-2', page: 1 }));
+  });
 });

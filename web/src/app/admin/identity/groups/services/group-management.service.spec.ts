@@ -5,7 +5,7 @@ import { environment } from 'src/environments/environment';
 import { GroupEntity, PaginatedGroupMembers, PaginatedGroups } from '../models/group.model';
 import { GroupManagementService } from './group-management.service';
 
-describe('GroupManagementService (#54)', () => {
+describe('GroupManagementService (#56)', () => {
   let service: GroupManagementService;
   let httpMock: HttpTestingController;
 

@@ -276,7 +276,8 @@ describe('Role edition (e2e)', () => {
       expect(event?.entityType).toBe('role');
       expect(event?.details).toMatchObject({
         role: roleName('AUDIT'),
-        permissions: ['rag:query'],
+        permissionsBefore: ['documents:read', 'rag:query'],
+        permissionsAfter: ['rag:query'],
         addedPermissions: [],
         removedPermissions: ['documents:read'],
       });

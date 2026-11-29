@@ -1,9 +1,12 @@
 import { CommonModule } from '@angular/common';
-import { Component, OnInit, computed, inject, signal } from '@angular/core';
+import { Component, DestroyRef, OnInit, computed, effect, inject, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { NgbDropdownModule } from '@ng-bootstrap/ng-bootstrap';
 import { GoeyToastService } from 'goey-toast-angular';
+import { EMPTY, Subject, catchError, switchMap } from 'rxjs';
+import { sessionGrantsInSchool } from '../../../documents/shared/api-permissions.util';
 import { CardComponent } from '../../../theme/shared/components/card/card.component';
 import { ConfirmationModalComponent } from '../../users/components/confirmation-modal/confirmation-modal.component';
 import { SchoolSummaryOption } from '../../users/models/user.model';
@@ -18,12 +21,12 @@ import {
 import { GroupManagementService } from '../services/group-management.service';
 
 /**
- * Groups list (#54): classes, departments and teams of the admin's schools.
+ * Groups list (#56): classes, departments and teams of the admin's schools.
  *
  * Shows who created each group and how many members it has, in the table, and links to the roster and the
  * edit form. Platform admins see every school and can filter by it; school admins and content managers see
- * their own schools only (the API scopes it). The actions follow the permissions: read is always there,
- * edit/delete/members only for the holders.
+ * their own schools only (the API scopes it). The actions follow per-school permissions: read is always
+ * there, edit/delete/members only for holders in that school.
  */
 @Component({
   selector: 'app-group-list',
@@ -36,13 +39,20 @@ export class GroupListComponent implements OnInit {
   private readonly groupService = inject(GroupManagementService);
   private readonly userService = inject(UserManagementService);
   private readonly toast = inject(GoeyToastService);
+  private readonly destroyRef = inject(DestroyRef);
   readonly session = inject(PortalSessionService);
+
+  private readonly loadTrigger$ = new Subject<void>();
+  private searchDebounceTimer?: ReturnType<typeof setTimeout>;
+  private isAdjustingPage = false;
+  private schoolSyncInitialized = false;
 
   readonly typeOptions = GROUP_TYPE_OPTIONS;
   readonly GROUP_TYPE_ALL = GROUP_TYPE_ALL;
 
   readonly groups = signal<GroupEntity[]>([]);
   readonly totalGroups = signal<number>(0);
+  readonly overallTotal = signal<number>(0);
   readonly totalMembers = signal<number>(0);
   readonly currentPage = signal<number>(1);
   readonly pageSize = signal<number>(10);
@@ -57,6 +67,19 @@ export class GroupListComponent implements OnInit {
   readonly selectedSchoolId = signal<string>('');
   readonly schools = signal<SchoolSummaryOption[]>([]);
 
+  readonly filterSchools = computed<SchoolSummaryOption[]>(() =>
+    this.session.isPlatformAdmin()
+      ? this.schools()
+      : this.session.schools().map((s) => ({ id: s.id, name: s.name, status: s.status ?? undefined }))
+  );
+
+  readonly hasActiveFilters = computed<boolean>(
+    () =>
+      Boolean(this.searchTerm().trim()) ||
+      this.selectedType() !== GROUP_TYPE_ALL ||
+      Boolean(this.selectedSchoolId())
+  );
+
   /** The group pending deletion, and whether the confirmation is running. */
   readonly groupToDelete = signal<GroupEntity | null>(null);
   readonly isDeleting = signal<boolean>(false);
@@ -66,58 +89,126 @@ export class GroupListComponent implements OnInit {
   readonly canDelete = computed<boolean>(() => this.session.hasPermission('groups:delete'));
   readonly canManageMembers = computed<boolean>(() => this.session.hasPermission('groups:manage_members'));
 
-  private searchDebounceTimer?: ReturnType<typeof setTimeout>;
+  constructor() {
+    this.destroyRef.onDestroy(() => {
+      if (this.searchDebounceTimer) {
+        clearTimeout(this.searchDebounceTimer);
+        this.searchDebounceTimer = undefined;
+      }
+    });
+
+    this.loadTrigger$
+      .pipe(
+        switchMap(() => {
+          if (this.groups().length === 0) {
+            this.isInitialLoading.set(true);
+          } else {
+            this.isUpdating.set(true);
+          }
+          this.errorMessage.set('');
+
+          return this.groupService
+            .getGroups({
+              page: this.currentPage(),
+              limit: this.pageSize(),
+              search: this.searchTerm(),
+              type: this.selectedType(),
+              schoolId: this.selectedSchoolId()
+            })
+            .pipe(
+              catchError((error) => {
+                this.isInitialLoading.set(false);
+                this.isUpdating.set(false);
+                const message = this.groupService.extractErrorMessage(error, 'Failed to retrieve groups.');
+                this.errorMessage.set(message);
+                this.toast.error('Failed to load groups', { description: message });
+                return EMPTY;
+              })
+            );
+        }),
+        takeUntilDestroyed(this.destroyRef)
+      )
+      .subscribe((res: PaginatedGroups) => {
+        const nextTotalPages = res.totalPages || 1;
+        if (!this.isAdjustingPage && res.data.length === 0 && res.total > 0 && res.page > nextTotalPages) {
+          this.isAdjustingPage = true;
+          this.currentPage.set(nextTotalPages);
+          this.loadTrigger$.next();
+          return;
+        }
+        this.isAdjustingPage = false;
+
+        this.groups.set(res.data);
+        this.totalGroups.set(res.total);
+        if (!this.hasActiveFilters()) {
+          this.overallTotal.set(res.total);
+        }
+        this.currentPage.set(res.page);
+        this.pageSize.set(res.limit);
+        this.totalPages.set(nextTotalPages);
+        // The member figures come from the page, which is the only place the API reports them.
+        this.totalMembers.set(res.data.reduce((sum, group) => sum + (group.memberCount ?? 0), 0));
+        this.isInitialLoading.set(false);
+        this.isUpdating.set(false);
+      });
+
+    effect(() => {
+      const activeId = this.session.activeSchoolId();
+      if (!this.schoolSyncInitialized) {
+        this.schoolSyncInitialized = true;
+        return;
+      }
+      if (!this.session.isPlatformAdmin()) {
+        if (this.session.schools().length > 1) {
+          this.selectedSchoolId.set(activeId ?? '');
+        }
+        this.currentPage.set(1);
+        this.loadGroups();
+      }
+    });
+  }
 
   ngOnInit(): void {
+    if (!this.session.isPlatformAdmin() && this.session.schools().length > 1) {
+      this.selectedSchoolId.set(this.session.activeSchoolId() ?? '');
+    }
     this.loadSchools();
     this.loadGroups();
   }
 
-  loadGroups(): void {
-    if (this.groups().length === 0) {
-      this.isInitialLoading.set(true);
-    } else {
-      this.isUpdating.set(true);
-    }
-    this.errorMessage.set('');
-
-    this.groupService
-      .getGroups({
-        page: this.currentPage(),
-        limit: this.pageSize(),
-        search: this.searchTerm(),
-        type: this.selectedType(),
-        schoolId: this.selectedSchoolId()
-      })
-      .subscribe({
-        next: (res: PaginatedGroups) => {
-          this.groups.set(res.data);
-          this.totalGroups.set(res.total);
-          this.currentPage.set(res.page);
-          this.pageSize.set(res.limit);
-          this.totalPages.set(res.totalPages || 1);
-          // The member figures come from the page, which is the only place the API reports them.
-          this.totalMembers.set(res.data.reduce((sum, group) => sum + (group.memberCount ?? 0), 0));
-          this.isInitialLoading.set(false);
-          this.isUpdating.set(false);
-        },
-        error: (error) => {
-          this.isInitialLoading.set(false);
-          this.isUpdating.set(false);
-          const message = this.groupService.extractErrorMessage(error, 'Failed to retrieve groups.');
-          this.errorMessage.set(message);
-          this.toast.error('Failed to load groups', { description: message });
-        }
-      });
+  canEditGroup(schoolId: string): boolean {
+    return this.grantsInSchool(schoolId, 'groups:update');
   }
 
-  /** The school filter is only useful for a platform admin; the API scopes everyone else anyway. */
+  canDeleteGroup(schoolId: string): boolean {
+    return this.grantsInSchool(schoolId, 'groups:delete');
+  }
+
+  canManageGroupMembers(schoolId: string): boolean {
+    return this.grantsInSchool(schoolId, 'groups:manage_members');
+  }
+
+  private grantsInSchool(schoolId: string, permission: string): boolean {
+    if (!this.session.user()) {
+      return this.session.hasPermission(permission);
+    }
+    return sessionGrantsInSchool(this.session, schoolId, permission);
+  }
+
+  loadGroups(): void {
+    this.loadTrigger$.next();
+  }
+
+  /** The school filter is loaded from GET /schools for platform admins. */
   loadSchools(): void {
     if (!this.session.isPlatformAdmin()) return;
-    this.userService.getSchools().subscribe({
-      next: (schools) => this.schools.set(schools),
-      error: () => {}
-    });
+    this.userService
+      .getSchools()
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (schools) => this.schools.set(schools),
+        error: () => {}
+      });
   }
 
   onSearchChange(term: string): void {
@@ -130,7 +221,23 @@ export class GroupListComponent implements OnInit {
   }
 
   clearSearch(): void {
+    if (this.searchDebounceTimer) {
+      clearTimeout(this.searchDebounceTimer);
+      this.searchDebounceTimer = undefined;
+    }
     this.searchTerm.set('');
+    this.currentPage.set(1);
+    this.loadGroups();
+  }
+
+  resetFilters(): void {
+    if (this.searchDebounceTimer) {
+      clearTimeout(this.searchDebounceTimer);
+      this.searchDebounceTimer = undefined;
+    }
+    this.searchTerm.set('');
+    this.selectedType.set(GROUP_TYPE_ALL);
+    this.selectedSchoolId.set('');
     this.currentPage.set(1);
     this.loadGroups();
   }
@@ -170,6 +277,7 @@ export class GroupListComponent implements OnInit {
 
   openDeleteModal(group: GroupEntity, event: Event): void {
     event.stopPropagation();
+    if (!this.canDeleteGroup(group.schoolId)) return;
     this.groupToDelete.set(group);
   }
 
@@ -180,23 +288,26 @@ export class GroupListComponent implements OnInit {
 
   confirmDelete(): void {
     const group = this.groupToDelete();
-    if (!group || this.isDeleting()) return;
+    if (!group || this.isDeleting() || !this.canDeleteGroup(group.schoolId)) return;
 
     this.isDeleting.set(true);
-    this.groupService.deleteGroup(group.id).subscribe({
-      next: () => {
-        this.isDeleting.set(false);
-        this.groupToDelete.set(null);
-        this.toast.success('Group deleted', { description: `${group.name} and its memberships were removed.` });
-        this.loadGroups();
-      },
-      error: (error) => {
-        this.isDeleting.set(false);
-        this.groupToDelete.set(null);
-        const message = this.groupService.extractErrorMessage(error, 'The group could not be deleted.');
-        this.errorMessage.set(message);
-        this.toast.error('Delete failed', { description: message });
-      }
-    });
+    this.groupService
+      .deleteGroup(group.id)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: () => {
+          this.isDeleting.set(false);
+          this.groupToDelete.set(null);
+          this.toast.success('Group deleted', { description: `${group.name} and its memberships were removed.` });
+          this.loadGroups();
+        },
+        error: (error) => {
+          this.isDeleting.set(false);
+          this.groupToDelete.set(null);
+          const message = this.groupService.extractErrorMessage(error, 'The group could not be deleted.');
+          this.errorMessage.set(message);
+          this.toast.error('Delete failed', { description: message });
+        }
+      });
   }
 }

@@ -75,7 +75,7 @@ export const PERMISSION_MENU_MAP: Readonly<Record<string, string>> = {
   users: 'users:read',
   roles: 'system:manage',
   assignments: 'users:assign_role',
-  // Groups (#54): `groups:read` also lets a content manager see their school's groups and rosters.
+  // Groups (#56): `groups:read` also lets a content manager see their school's groups and rosters.
   groups: 'groups:read',
   spaces: 'documents:manage',
   documents: 'documents:manage',
@@ -152,7 +152,7 @@ export const NavigationItems: NavigationItem[] = [
         state: 'live'
       },
       {
-        // #54: classes, departments and teams, with their rosters and creator.
+        // #56: classes, departments and teams, with their rosters and creator.
         id: 'groups',
         title: 'Groups',
         type: 'item',
