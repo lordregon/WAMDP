@@ -1,0 +1,144 @@
+import "@/global.css";
+
+import { Icon } from "@/components/icon";
+import { TouchableGlass } from "@/components/touchable-glass";
+import { SafeAreaView } from "@/components/tw";
+import { useI18n } from "@/i18n";
+import { cn } from "@/utils/tailwind";
+import { useDrawerViewModel } from "@/view-models";
+import type { Href } from "expo-router";
+import { Plus } from "lucide-react-native";
+
+import React from "react";
+import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+
+function DrawerNavItem({
+  label,
+  onPress,
+}: {
+  label: string;
+  onPress: () => void;
+}) {
+  return (
+    <Pressable
+      onPress={onPress}
+      className="px-4 py-3 mx-2 rounded-[10px] active:bg-muted"
+    >
+      <Text className="text-base text-foreground">{label}</Text>
+    </Pressable>
+  );
+}
+
+function DrawerChatItem({
+  title,
+  onPress,
+  active,
+}: {
+  title: string;
+  onPress: () => void;
+  active?: boolean;
+}) {
+  return (
+    <Pressable
+      onPress={onPress}
+      className={cn(
+        `px-4 py-2.5 mx-2 rounded-[10px] active:bg-accent`,
+        active && "bg-muted",
+      )}
+    >
+      <Text
+        numberOfLines={1}
+        className={cn(
+          `text-[15px]`,
+          active ? "text-foreground" : "text-muted-foreground",
+        )}
+      >
+        {title}
+      </Text>
+    </Pressable>
+  );
+}
+
+export function DrawerContent({
+  onNavigate,
+  onOpenModal,
+}: {
+  onNavigate: (path: Href) => void;
+  onOpenModal: (path: Href) => void;
+}) {
+  const { chats, activeChatId, userDisplayName, userInitials } = useDrawerViewModel();
+  const { translations } = useI18n();
+
+  return (
+    <SafeAreaView
+      // NOTE: Some issue with uniwind that prevents updates for this component.
+      className="flex-1"
+      edges={["top", "bottom", "left"]}
+    >
+      {/* Header */}
+      <View className="px-4 pt-2 pb-3">
+        <Text className="text-[28px] font-bold text-foreground">
+          {translations.nav.chat}
+        </Text>
+      </View>
+
+      {/* Nav + Chat history */}
+      <ScrollView
+        className="flex-1"
+        contentContainerStyle={{ paddingBottom: 8 }}
+      >
+        <DrawerNavItem
+          label={translations.nav.chats}
+          onPress={() => onNavigate("/chats")}
+        />
+        <DrawerNavItem
+          label={translations.nav.settings}
+          onPress={() => {
+            if (process.env.EXPO_OS === "android") {
+              onNavigate("/(settings)/settings");
+            }
+            onOpenModal("/(settings)/settings");
+          }}
+        />
+
+        {/* Recents */}
+        <Text className="text-[13px] font-semibold text-muted-foreground px-6 pt-5 pb-1.5">
+          {translations.nav.recents}
+        </Text>
+        {chats.map((chat) => (
+          <DrawerChatItem
+            key={chat.id}
+            title={chat.title}
+            active={chat.id === activeChatId}
+            onPress={() => onNavigate("/")}
+          />
+        ))}
+      </ScrollView>
+
+      {/* Footer */}
+      <View
+        className="flex-row items-center px-4 py-3 border-t border-border"
+        style={{ borderTopWidth: StyleSheet.hairlineWidth }}
+      >
+        <TouchableGlass
+          onPress={() => onOpenModal("/(settings)/settings")}
+          className="rounded-full p-2 flex-row items-center gap-2.5 active:opacity-60"
+        >
+          <View className="w-8 h-8 rounded-full bg-muted items-center justify-center">
+            <Text className="text-[13px] font-semibold text-foreground">
+              {userInitials}
+            </Text>
+          </View>
+          <Text className="text-sm text-foreground">{userDisplayName}</Text>
+        </TouchableGlass>
+        <View className="flex-1" />
+        <TouchableGlass
+          onPress={() => onNavigate("/")}
+          className="w-10 h-10 rounded-full bg-foreground active:bg-muted items-center justify-center"
+        >
+          <Icon icon={Plus} className="w-6 h-6 text-background" />
+        </TouchableGlass>
+      </View>
+    </SafeAreaView>
+  );
+}

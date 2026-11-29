@@ -1,16 +1,20 @@
+import { I18nProvider } from "@/i18n";
+import { AppThemeProvider } from "@/theme";
+import { AppSessionProvider } from "@/view-models/app-session-context";
+import { DrawerProvider } from "@/view-models/drawer-context";
+import { ModelProvider } from "@/view-models/model-context";
 import type { ReactNode } from "react";
 
-import { I18nProvider } from "@/i18n";
-import { SessionProvider } from "@/services/auth/session-provider";
-import { ThemeProvider } from "@/theme/theme-provider";
-
-/** The providers every screen can rely on: theme (light/dark), language (fr/en) and the demo session. */
 export function AppProviders({ children }: { children: ReactNode }) {
   return (
-    <ThemeProvider>
+    <AppThemeProvider>
       <I18nProvider>
-        <SessionProvider>{children}</SessionProvider>
+        <AppSessionProvider>
+          <ModelProvider>
+            <DrawerProvider>{children}</DrawerProvider>
+          </ModelProvider>
+        </AppSessionProvider>
       </I18nProvider>
-    </ThemeProvider>
+    </AppThemeProvider>
   );
 }

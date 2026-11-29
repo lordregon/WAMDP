@@ -1,56 +1,145 @@
-import { SplashScreen, Stack } from "expo-router";
-import { useFonts } from "expo-font";
-import { useEffect } from "react";
-import { GestureHandlerRootView } from "react-native-gesture-handler";
-import { SafeAreaProvider, SafeAreaListener } from "react-native-safe-area-context";
-import { StatusBar } from "expo-status-bar";
-import { Uniwind } from "uniwind";
-
+import { DrawerContent } from "@/components/drawer-content";
+import { DrawerLayout } from "@/components/drawer-layout";
 import "@/global.css";
-import { AppProviders } from "@/providers/app-providers";
+import { useI18n } from "@/i18n";
+import { AppProviders } from "@/providers";
+import { useAppTheme } from "@/theme";
+import { useSystemBackgroundColor } from "@/utils/use-system-background-color";
+import { useDrawer } from "@/view-models";
+import { Stack, useRouter } from "expo-router";
+import { StatusBar } from "expo-status-bar";
+import { Platform } from "react-native";
+import { useCSSVariable } from "uniwind";
 
-SplashScreen.preventAutoHideAsync();
+const GLASS = Platform.OS === "ios";
+const IS_ANDROID = process.env.EXPO_OS === "android";
 
-/**
- * Root of the app (#131): the fonts, the providers and the stacks.
- *
- * The fonts are Glacial Indifference, the family of the web portal. The navigation is one stack that
- * holds the sign-in screen and the tabs; the detail screens (a conversation, a space, a document) push
- * on top of the tabs.
- */
+export const unstable_settings = {
+  anchor: "index",
+};
+
 export default function RootLayout() {
-  const [fontsLoaded, fontError] = useFonts({
-    "Glacial-Regular": require("../../assets/fonts/Glacial-Regular.otf"),
-    "Glacial-Bold": require("../../assets/fonts/Glacial-Bold.otf"),
-  });
+  return (
+    <AppProviders>
+      <RootDrawer />
+      <AppStatusBar />
+    </AppProviders>
+  );
+}
 
-  useEffect(() => {
-    if (fontsLoaded || fontError) {
-      void SplashScreen.hideAsync();
-    }
-  }, [fontsLoaded, fontError]);
+function AppStatusBar() {
+  const { themePreference, resolvedScheme } = useAppTheme();
+  if (process.env.EXPO_OS === "ios") return null;
+  const style =
+    themePreference === "system"
+      ? "auto"
+      : resolvedScheme === "dark"
+        ? "light"
+        : "dark";
+  return <StatusBar style={style} />;
+}
 
-  if (!fontsLoaded && !fontError) {
-    return null;
-  }
+function RootDrawer() {
+  const router = useRouter();
+  const { isOpen, openDrawer, closeDrawer } = useDrawer();
+
+  useSystemBackgroundColor();
 
   return (
-    <GestureHandlerRootView style={{ flex: 1 }}>
-      <SafeAreaProvider>
-        <SafeAreaListener onChange={({ insets }) => Uniwind.updateInsets(insets)}>
-          <AppProviders>
-            <StatusBar style="auto" />
-            <Stack screenOptions={{ headerShown: false }}>
-              <Stack.Screen name="index" />
-              <Stack.Screen name="(auth)/login" options={{ animation: "none" }} />
-              <Stack.Screen name="(tabs)" options={{ animation: "none" }} />
-              <Stack.Screen name="chat/[id]" options={{ animation: "slide_from_right" }} />
-              <Stack.Screen name="library/[spaceId]" options={{ animation: "slide_from_right" }} />
-              <Stack.Screen name="library/document/[documentId]" options={{ animation: "slide_from_right" }} />
-            </Stack>
-          </AppProviders>
-        </SafeAreaListener>
-      </SafeAreaProvider>
-    </GestureHandlerRootView>
+    <DrawerLayout
+      open={isOpen}
+      onOpen={openDrawer}
+      onClose={closeDrawer}
+      drawerContent={
+        <DrawerContent
+          onNavigate={(path) => {
+            closeDrawer();
+            router.replace(path, { withAnchor: true });
+          }}
+          onOpenModal={(path) => {
+            router.navigate(path);
+          }}
+        />
+      }
+    >
+      <StackLayout />
+    </DrawerLayout>
+  );
+}
+
+function StackLayout() {
+  const { translations } = useI18n();
+  const appForeground = useCSSVariable("--app-foreground") as string;
+  const appBackground = useCSSVariable("--app-background") as string;
+
+  return (
+    <Stack
+      screenOptions={{
+        headerTransparent: GLASS,
+        headerBackButtonDisplayMode: GLASS ? "minimal" : "default",
+        headerTintColor: appForeground,
+        headerShadowVisible: IS_ANDROID ? false : undefined,
+        headerStyle: IS_ANDROID
+          ? {
+              backgroundColor: appBackground,
+            }
+          : undefined,
+      }}
+    >
+      <Stack.Screen
+        name="index"
+        dangerouslySingular
+        options={{
+          title: translations.nav.chat,
+          animation: "none",
+          gestureEnabled: false,
+        }}
+      />
+
+      <Stack.Screen
+        name="chats"
+        options={{
+          title: translations.nav.chats,
+          animation: "none",
+          headerLargeTitleShadowVisible: false,
+          gestureEnabled: false,
+        }}
+      />
+
+      <Stack.Screen
+        name="attachments"
+        options={{
+          title: translations.nav.attachments,
+          presentation: "formSheet",
+          sheetAllowedDetents: [0.55],
+          // following https://m3.material.io/components/bottom-sheets/specs
+          sheetCornerRadius: IS_ANDROID ? 28 : undefined,
+          sheetGrabberVisible: true,
+          headerTransparent: GLASS,
+          headerLargeTitleShadowVisible: false,
+        }}
+      />
+
+      <Stack.Screen
+        name="model-picker"
+        options={{
+          title: translations.nav.modelPicker,
+          presentation: "formSheet",
+          sheetAllowedDetents: "fitToContents",
+          sheetCornerRadius: IS_ANDROID ? 28 : undefined,
+          sheetGrabberVisible: true,
+          headerTransparent: GLASS,
+          headerLargeTitleShadowVisible: false,
+        }}
+      />
+
+      <Stack.Screen
+        name="(settings)"
+        options={{
+          presentation: IS_ANDROID ? undefined : "modal",
+          headerShown: false,
+        }}
+      />
+    </Stack>
   );
 }
