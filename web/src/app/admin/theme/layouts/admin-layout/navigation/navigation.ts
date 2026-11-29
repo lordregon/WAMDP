@@ -75,6 +75,8 @@ export const PERMISSION_MENU_MAP: Readonly<Record<string, string>> = {
   users: 'users:read',
   roles: 'system:manage',
   assignments: 'users:assign_role',
+  // Groups (#56): `groups:read` also lets a content manager see their school's groups and rosters.
+  groups: 'groups:read',
   spaces: 'documents:manage',
   documents: 'documents:manage',
   conversations: 'metrics:view',
@@ -147,6 +149,17 @@ export const NavigationItems: NavigationItem[] = [
         url: '/admin/assignments',
         icon: 'ti ti-user-check',
         permission: PERMISSION_MENU_MAP['assignments'],
+        state: 'live'
+      },
+      {
+        // #56: classes, departments and teams, with their rosters and creator.
+        id: 'groups',
+        title: 'Groups',
+        type: 'item',
+        classes: 'nav-item',
+        url: '/admin/groups',
+        icon: 'ti ti-users-group',
+        permission: PERMISSION_MENU_MAP['groups'],
         state: 'live'
       }
     ]

@@ -35,6 +35,8 @@ model User {
   syncChanges       SyncChange[]
   passwordSetupTokens PasswordSetupToken[]
   documentAccess    DocumentAccess[]
+  /// Groups this user created (the "created by" column of the groups list).
+  createdGroups     Group[]     @relation("GroupCreator")
 
   /// Supports the paginated user list: ORDER BY created_at DESC, id DESC (see findAllUsers).
   @@index([createdAt, id])
@@ -77,11 +79,14 @@ model Group {
   schoolId  String        @map("school_id")
   name      String
   type      String        @default("class")
+  /// Who created the group; null for groups made before this was recorded (and after the creator is deleted).
+  createdById String?     @map("created_by_id")
   createdAt DateTime      @default(now()) @map("created_at")
   updatedAt DateTime      @updatedAt @map("updated_at")
   deletedAt DateTime?     @map("deleted_at")
 
   school         School           @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  creator        User?            @relation("GroupCreator", fields: [createdById], references: [id], onDelete: SetNull)
   members        GroupMember[]
   assignments    UserAssignment[]
   documentAccess DocumentAccess[]
@@ -89,6 +94,7 @@ model Group {
   @@unique([schoolId, name])
   @@index([schoolId])
   @@index([schoolId, deletedAt])
+  @@index([createdById])
   @@map("groups")
 }
 

@@ -36,6 +36,9 @@ export class UserManagementService {
     if (filters.schoolId && filters.schoolId.trim()) {
       params = params.set('schoolId', filters.schoolId.trim());
     }
+    if (filters.excludeGroupId && filters.excludeGroupId.trim()) {
+      params = params.set('excludeGroupId', filters.excludeGroupId.trim());
+    }
     if (filters.role && filters.role !== 'ALL' && filters.role.trim()) {
       params = params.set('role', filters.role.trim());
     }

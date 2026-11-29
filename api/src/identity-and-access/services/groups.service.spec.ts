@@ -33,23 +33,65 @@ describe('GroupsService', () => {
     vi.resetAllMocks();
     prisma.school.findUnique.mockResolvedValue({ status: 'active' });
     prisma.group.create.mockImplementation(({ data }) => Promise.resolve({ id: 'group-1', ...data }));
+    // The create re-reads the group to return its school name, creator and member count.
+    prisma.group.findFirst.mockResolvedValue({
+      id: 'group-1',
+      schoolId: 'school-a',
+      name: 'Class 4-A',
+      type: 'class',
+      school: { name: 'School A', status: 'active' },
+      creator: { id: 'actor', fullName: 'Admin A', email: 'admin@school-a.edu' },
+      _count: { members: 0 },
+      createdAt: new Date('2026-11-01T10:00:00.000Z'),
+      updatedAt: new Date('2026-11-01T10:00:00.000Z'),
+    });
     prisma.$transaction.mockImplementation((run: (tx: typeof prisma) => Promise<unknown>) => run(prisma));
     prisma.$queryRaw.mockResolvedValue([{ id: 'group-1' }]);
   });
 
-  it('creates a group in the admin school, of type class by default', async () => {
+  it('creates a group in the admin school, of type class by default, recording who created it', async () => {
     const group = await service.createGroup(dto, actor('school'));
     expect(group).toMatchObject({ id: 'group-1', schoolId: 'school-a', name: 'Class 4-A', type: 'class' });
+    // #56: the creator is stored, so the list can show "created by …".
+    expect(prisma.group.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ schoolId: 'school-a', name: 'Class 4-A', createdById: 'actor' }),
+    });
+    expect(group.createdBy).toEqual({ id: 'actor', fullName: 'Admin A', email: 'admin@school-a.edu' });
   });
 
   it('keeps the requested type', async () => {
+    prisma.group.findFirst.mockResolvedValueOnce({
+      id: 'group-1',
+      schoolId: 'school-a',
+      name: 'Class 4-A',
+      type: 'team',
+      school: { name: 'School A', status: 'active' },
+      creator: null,
+      _count: { members: 0 },
+      createdAt: new Date('2026-11-01T10:00:00.000Z'),
+      updatedAt: new Date('2026-11-01T10:00:00.000Z'),
+    });
     const group = await service.createGroup({ ...dto, type: 'team' }, actor('school'));
     expect(group.type).toBe('team');
+    expect(prisma.group.create).toHaveBeenCalledWith({ data: expect.objectContaining({ type: 'team' }) });
   });
 
   it('lets a platform admin create a group in any school', async () => {
+    prisma.group.findFirst.mockResolvedValueOnce({
+      id: 'group-1',
+      schoolId: 'school-b',
+      name: 'Class 4-A',
+      type: 'class',
+      school: { name: 'School B', status: 'active' },
+      creator: null,
+      _count: { members: 0 },
+      createdAt: new Date('2026-11-01T10:00:00.000Z'),
+      updatedAt: new Date('2026-11-01T10:00:00.000Z'),
+    });
     const group = await service.createGroup({ ...dto, schoolId: 'school-b' }, actor('platform'));
     expect(group.schoolId).toBe('school-b');
+    // A group made before the creator was recorded (or by a deleted user) simply has no creator.
+    expect(group.createdBy).toBeNull();
   });
 
   it('rejects another school before touching the database', async () => {
@@ -129,7 +171,7 @@ describe('GroupsService', () => {
   });
 
   describe('getGroup and updateGroup', () => {
-    const existing = (schoolId = 'school-a', status = 'active') => ({
+    const existing = (schoolId = 'school-a', status = 'active', creator: unknown = null) => ({
       id: 'g1',
       schoolId,
       name: 'Class 4-A',
@@ -137,6 +179,7 @@ describe('GroupsService', () => {
       createdAt: new Date(),
       updatedAt: new Date(),
       school: { name: 'School A', status },
+      creator,
       _count: { members: 3 },
     });
 
@@ -147,8 +190,17 @@ describe('GroupsService', () => {
       prisma.group.update.mockImplementation(({ data }) => Promise.resolve({ ...existing(), ...data }));
     });
 
-    it('returns a group of the admin school with its member count', async () => {
-      expect(await service.getGroup('g1', actor('school', ['groups:read']))).toMatchObject({ memberCount: 3 });
+    it('returns a group of the admin school with its member count and creator', async () => {
+      prisma.group.findFirst.mockResolvedValueOnce(
+        existing('school-a', 'active', { id: 'u1', fullName: 'Sara Benali', email: 'sara@school-a.edu' }),
+      );
+      const group = await service.getGroup('g1', actor('school', ['groups:read']));
+      expect(group).toMatchObject({ memberCount: 3 });
+      expect(group.createdBy).toEqual({ id: 'u1', fullName: 'Sara Benali', email: 'sara@school-a.edu' });
+    });
+
+    it('reports no creator for a group made before that was recorded', async () => {
+      expect((await service.getGroup('g1', actor('school', ['groups:read']))).createdBy).toBeNull();
     });
 
     it('answers 404 for an unknown group and 403 for another school', async () => {
@@ -186,6 +238,79 @@ describe('GroupsService', () => {
       await expect(
         service.updateGroup('g1', { name: 'Taken' }, actor('school', ['groups:update'])),
       ).rejects.toBeInstanceOf(ConflictException);
+    });
+  });
+
+  describe('listMembers', () => {
+    const existing = { id: 'g1', schoolId: 'school-a' };
+    const member = (userId: string, fullName: string) => ({
+      id: `gm-${userId}`,
+      createdAt: new Date('2026-10-20T10:00:00.000Z'),
+      user: { id: userId, fullName, email: `${userId}@school-a.edu`, status: 'ACTIVE' },
+    });
+
+    beforeEach(() => {
+      prisma.group.findFirst.mockResolvedValue(existing);
+      prisma.groupMember.count.mockResolvedValue(2);
+      prisma.groupMember.findMany.mockResolvedValue([member('u1', 'Yasmine Haddad'), member('u2', 'Sara Benali')]);
+    });
+
+    it('returns a page of the roster with each member and when they joined', async () => {
+      const page = await service.listMembers('g1', {}, actor('school', ['groups:read']));
+
+      expect(page.total).toBe(2);
+      expect(page.data).toEqual([
+        { userId: 'u1', fullName: 'Yasmine Haddad', email: 'u1@school-a.edu', status: 'ACTIVE', addedAt: expect.any(Date) },
+        { userId: 'u2', fullName: 'Sara Benali', email: 'u2@school-a.edu', status: 'ACTIVE', addedAt: expect.any(Date) },
+      ]);
+      expect(prisma.groupMember.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { groupId: 'g1' },
+          orderBy: [{ user: { fullName: 'asc' } }, { id: 'asc' }],
+          skip: 0,
+          take: 10,
+        }),
+      );
+    });
+
+    it('pages and searches by name or email, and counts the recent additions', async () => {
+      await service.listMembers('g1', { page: 2, limit: 5, search: 'sara' }, actor('school', ['groups:read']));
+
+      const args = prisma.groupMember.findMany.mock.calls[0][0];
+      expect(args.skip).toBe(5);
+      expect(args.take).toBe(5);
+      expect(args.where).toEqual({
+        groupId: 'g1',
+        user: { OR: [{ fullName: { contains: 'sara' } }, { email: { contains: 'sara' } }] },
+      });
+      // The summary above the roster: members added in the last 30 days.
+      expect(prisma.groupMember.count).toHaveBeenCalledWith({
+        where: { groupId: 'g1', createdAt: { gte: expect.any(Date) } },
+      });
+    });
+
+    it("rejects another school's group with 403, and an unknown one with 404", async () => {
+      prisma.group.findFirst.mockResolvedValueOnce({ id: 'g1', schoolId: 'school-b' });
+      await expect(service.listMembers('g1', {}, actor('school', ['groups:read']))).rejects.toBeInstanceOf(
+        ForbiddenException,
+      );
+
+      prisma.group.findFirst.mockResolvedValueOnce(null);
+      await expect(service.listMembers('g1', {}, actor('platform', ['groups:read']))).rejects.toBeInstanceOf(
+        NotFoundException,
+      );
+      expect(prisma.groupMember.findMany).not.toHaveBeenCalled();
+    });
+
+    it('answers an empty page for a group with no members', async () => {
+      prisma.groupMember.count.mockResolvedValue(0);
+      prisma.groupMember.findMany.mockResolvedValue([]);
+
+      const page = await service.listMembers('g1', { page: 3 }, actor('platform', ['groups:read']));
+
+      expect(page.data).toEqual([]);
+      expect(page.total).toBe(0);
+      expect(page.totalPages).toBe(1);
     });
   });
 

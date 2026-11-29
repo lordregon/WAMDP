@@ -4,8 +4,19 @@ import type { Request } from 'express';
 import { auditContextFromRequest } from '../../audit/utils/audit-request-context.util.js';
 import { CurrentUser, RequirePermission } from '../../auth/decorators/auth.decorators.js';
 import type { AuthenticatedUser } from '../../auth/types/authenticated-user.js';
-import { AddGroupMembersDto, CreateGroupDto, ListGroupsQueryDto, UpdateGroupDto } from '../dto/index.js';
-import { AddGroupMembersResultEntity, GroupDetailEntity, GroupEntity, PaginatedGroupsEntity } from '../entities/index.js';
+import {
+  AddGroupMembersDto,
+  CreateGroupDto,
+  ListGroupMembersQueryDto,
+  ListGroupsQueryDto,
+  UpdateGroupDto,
+} from '../dto/index.js';
+import {
+  AddGroupMembersResultEntity,
+  GroupDetailEntity,
+  PaginatedGroupMembersEntity,
+  PaginatedGroupsEntity,
+} from '../entities/index.js';
 import { GroupsService } from '../services/groups.service.js';
 
 /**
@@ -28,7 +39,7 @@ export class GroupsController {
       'Creates a class, department or team. The name is unique within the school, ignoring case. ' +
       'School admins can only create groups in their own schools.',
   })
-  @ApiResponse({ status: 201, description: 'The created group', type: GroupEntity })
+  @ApiResponse({ status: 201, description: 'The created group', type: GroupDetailEntity })
   @ApiResponse({ status: 400, description: 'Invalid body or deactivated school' })
   @ApiResponse({ status: 404, description: 'School not found' })
   @ApiResponse({ status: 409, description: 'A group with this name already exists in the school' })
@@ -36,7 +47,7 @@ export class GroupsController {
     @Body() dto: CreateGroupDto,
     @CurrentUser() actor: AuthenticatedUser,
     @Req() req: Request,
-  ): Promise<GroupEntity> {
+  ): Promise<GroupDetailEntity> {
     return this.groupsService.createGroup(dto, actor, auditContextFromRequest(req));
   }
 
@@ -90,6 +101,27 @@ export class GroupsController {
     @Req() req: Request,
   ): Promise<GroupDetailEntity> {
     return this.groupsService.updateGroup(id, dto, actor, auditContextFromRequest(req));
+  }
+
+  @Get(':id/members')
+  @RequirePermission('groups:read')
+  @ApiOperation({
+    summary: "A group's roster, page by page",
+    description:
+      'Members of a group with the name, email and account status of each user, and when they joined. ' +
+      'Searchable by name or email. School-scoped like the group itself: another school’s group is a 403.',
+  })
+  @ApiParam({ name: 'id', description: 'Group UUID' })
+  @ApiResponse({ status: 200, description: 'One page of the roster', type: PaginatedGroupMembersEntity })
+  @ApiResponse({ status: 400, description: 'Invalid id or query parameter' })
+  @ApiResponse({ status: 403, description: "The group belongs to another school" })
+  @ApiResponse({ status: 404, description: 'Group not found or deleted' })
+  async listMembers(
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Query() query: ListGroupMembersQueryDto,
+    @CurrentUser() actor: AuthenticatedUser,
+  ): Promise<PaginatedGroupMembersEntity> {
+    return this.groupsService.listMembers(id, query, actor);
   }
 
   @Delete(':id')

@@ -1,13 +1,21 @@
 import { ApiProperty } from '@nestjs/swagger';
 import { GroupEntity } from './group.entity.js';
+import { GroupCreatorEntity } from './group-member.entity.js';
 
-/** A group in GET /groups and GET /groups/:id, with its school name and roster size. */
+/** A group in GET /groups and GET /groups/:id, with its school name, roster size and creator. */
 export class GroupDetailEntity extends GroupEntity {
   @ApiProperty({ example: 'Saint Jean Ingénieur', description: 'Name of the school' })
   schoolName: string;
 
   @ApiProperty({ example: 32, description: 'Number of members (group_members)' })
   memberCount: number;
+
+  @ApiProperty({
+    type: GroupCreatorEntity,
+    nullable: true,
+    description: 'Who created the group; null for groups created before the creator was recorded',
+  })
+  createdBy: GroupCreatorEntity | null;
 
   constructor(partial: Partial<GroupDetailEntity>) {
     super(partial);

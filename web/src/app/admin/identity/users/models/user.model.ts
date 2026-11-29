@@ -83,6 +83,7 @@ export interface UserListFilter {
   status?: string;
   search?: string;
   schoolId?: string;
+  excludeGroupId?: string;
   role?: string;
   sortBy?: 'createdAt' | 'email' | 'fullName' | 'status';
   sortOrder?: 'asc' | 'desc';

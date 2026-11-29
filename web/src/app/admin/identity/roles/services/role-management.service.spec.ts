@@ -158,6 +158,27 @@ describe('RoleManagementService', () => {
     expect(categories.find((c) => c.key === 'documents')?.permissions.length).toBe(1);
   });
 
+  it('offers every groups permission in the "Academic Groups & Classes" category (#56)', () => {
+    const categories = service.groupPermissions(
+      ['groups:create', 'groups:read', 'groups:update', 'groups:delete', 'groups:manage_members'].map((code) => ({
+        code,
+        description: code
+      }))
+    );
+
+    // The roles page is where a role is given the rights the new Groups pages check, so they must be
+    // selectable there, all five of them.
+    const groupsCategory = categories.find((category) => category.key === 'groups');
+    expect(groupsCategory?.title).toBe('Academic Groups & Classes');
+    expect(groupsCategory?.permissions.map((permission) => permission.code).sort()).toEqual([
+      'groups:create',
+      'groups:delete',
+      'groups:manage_members',
+      'groups:read',
+      'groups:update'
+    ]);
+  });
+
   it('should correctly identify system base roles', () => {
     expect(service.isBaseRole('PLATFORM_ADMIN')).toBe(true);
     expect(service.isBaseRole('SCHOOL_ADMIN')).toBe(true);

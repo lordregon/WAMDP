@@ -1,0 +1,115 @@
+.btn-sm {
+  font-size: 12px;
+  font-weight: 500;
+  border-radius: 4px;
+  padding: 4px 10px;
+  transition: all 0.15s ease-in-out;
+
+  &:hover:not(:disabled) {
+    transform: translateY(-1px);
+  }
+}
+
+.table-responsive {
+  min-height: 360px;
+  position: relative;
+}
+
+.table-updating {
+  opacity: 0.55;
+  transition: opacity 0.15s ease-in-out;
+  pointer-events: none;
+}
+
+.table-loading-overlay {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 2px;
+  overflow: hidden;
+  background-color: rgba(0, 0, 0, 0.08);
+  z-index: 10;
+
+  .table-loading-bar {
+    width: 100%;
+    height: 100%;
+    background-color: var(--bs-primary, #000000);
+    animation: tableIndeterminate 1.2s infinite ease-in-out;
+    transform-origin: 0% 50%;
+  }
+}
+
+@keyframes tableIndeterminate {
+  0% {
+    transform: translateX(-100%);
+  }
+  50% {
+    transform: translateX(0%);
+  }
+  100% {
+    transform: translateX(100%);
+  }
+}
+
+// Add-members picker: a side panel over a light backdrop, so the roster stays visible underneath.
+.picker-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.35);
+  z-index: 1040;
+}
+
+.picker-panel {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: min(420px, 100%);
+  z-index: 1050;
+  border-radius: 0;
+  display: flex;
+  flex-direction: column;
+  animation: pickerIn 0.18s ease-out;
+
+  .card-body {
+    flex: 1;
+    overflow-y: auto;
+  }
+}
+
+@keyframes pickerIn {
+  from {
+    transform: translateX(24px);
+    opacity: 0;
+  }
+  to {
+    transform: translateX(0);
+    opacity: 1;
+  }
+}
+
+.candidate-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 55vh;
+  overflow-y: auto;
+}
+
+.candidate {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 8px 6px;
+  border-radius: 6px;
+  cursor: pointer;
+
+  &:hover {
+    background: rgba(0, 0, 0, 0.03);
+  }
+
+  .candidate-text {
+    min-width: 0;
+  }
+}

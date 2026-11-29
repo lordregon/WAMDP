@@ -5,6 +5,7 @@ export * from './create-group.dto.js';
 export * from './update-group.dto.js';
 export * from './add-group-members.dto.js';
 export * from './list-groups-query.dto.js';
+export * from './list-group-members-query.dto.js';
 export * from './update-school.dto.js';
 export * from './add-school-domain.dto.js';
 export * from './list-schools-query.dto.js';

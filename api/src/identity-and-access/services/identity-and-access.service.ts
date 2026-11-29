@@ -133,6 +133,16 @@ export class IdentityAndAccessService {
       }
       assertSchoolAccess(actor, 'users:read', group.schoolId);
     }
+    if (query.excludeGroupId) {
+      const excluded = await this.prisma.group.findFirst({
+        where: { id: query.excludeGroupId, deletedAt: null },
+        select: { schoolId: true },
+      });
+      if (!excluded) {
+        throw new NotFoundException(`Group with ID ${query.excludeGroupId} not found`);
+      }
+      assertSchoolAccess(actor, 'users:read', excluded.schoolId);
+    }
     if (query.role && !(await this.prisma.role.findUnique({ where: { name: query.role }, select: { id: true } }))) {
       throw new BadRequestException(`Unknown role '${query.role}'`);
     }
@@ -149,6 +159,9 @@ export class IdentityAndAccessService {
     if (query.search) {
       // MySQL's default collation (utf8mb4_unicode_ci) makes `contains` case-insensitive.
       filters.push({ OR: [{ fullName: { contains: query.search } }, { email: { contains: query.search } }] });
+    }
+    if (query.excludeGroupId) {
+      filters.push({ groupMemberships: { none: { groupId: query.excludeGroupId } } });
     }
     if (query.groupId) {
       filters.push({

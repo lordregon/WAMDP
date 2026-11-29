@@ -412,6 +412,31 @@ school, or viewing / updating one of its groups, is 403.
 A name used by another group of the school → 409, deactivated school → 400. `updated_at` changes
 only when a value really changes.
 
+### Read a group's roster: `GET /groups/{id}/members` (#56, `groups:read`)
+
+The page behind **Identity & Access → Groups → View members**. Paginated and searchable like the other
+lists: `page` / `limit` (default 1 and 10, `limit` at most 100) and `search` (part of the full name or the
+email). Answer:
+
+```json
+{
+  "data": [{ "userId": "…", "fullName": "Yasmine Haddad", "email": "yasmine@school.edu",
+             "status": "ACTIVE", "addedAt": "2026-10-20T10:00:00.000Z" }],
+  "total": 32, "page": 1, "limit": 10, "totalPages": 4, "addedLast30Days": 24
+}
+```
+
+Members are sorted by name (then id, so pages stay stable), and `addedAt` is `group_members.created_at`.
+School-scoped exactly like the group: a school admin reads the rosters of their own school's groups, a
+content manager too (`groups:read`), and another school's group is 403 rather than an empty page. Unknown
+or deleted group → 404, non-UUID id → 400.
+
+**Who created a group.** `groups.created_by_id` is now recorded on `POST /groups` (migration
+`16_groups_created_by`), and `GET /groups` and `GET /groups/{id}` return it as
+`createdBy: { id, fullName, email } | null`. It is `null` for groups created before the column existed and
+after the creator's account is deleted (the FK is `ON DELETE SET NULL`, the group survives). After pulling,
+run `npm run db:migrate` (or `npx prisma migrate deploy`) to add the column.
+
 ### Delete a group: `DELETE /groups/{id}` (#35, `groups:delete`)
 
 Soft delete, answered with 204. In one transaction:
