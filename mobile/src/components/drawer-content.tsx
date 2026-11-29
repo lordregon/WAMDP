@@ -3,42 +3,14 @@ import "@/global.css";
 import { Icon } from "@/components/icon";
 import { TouchableGlass } from "@/components/touchable-glass";
 import { SafeAreaView } from "@/components/tw";
-import { MOCK_CHATS } from "@/utils/mock-chats";
+import { useI18n } from "@/i18n";
 import { cn } from "@/utils/tailwind";
+import { useDrawerViewModel } from "@/view-models";
 import type { Href } from "expo-router";
 import { Plus } from "lucide-react-native";
 
-import React, { createContext, use, useCallback, useState } from "react";
+import React from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
-
-type DrawerContextValue = {
-  isOpen: boolean;
-  openDrawer: () => void;
-  closeDrawer: () => void;
-};
-
-const DrawerContext = createContext<DrawerContextValue | null>(null);
-
-export function DrawerProvider({ children }: { children: React.ReactNode }) {
-  const [isOpen, setIsOpen] = useState(false);
-
-  const openDrawer = useCallback(() => setIsOpen(true), []);
-  const closeDrawer = useCallback(() => setIsOpen(false), []);
-
-  return (
-    <DrawerContext value={{ isOpen, openDrawer, closeDrawer }}>
-      {children}
-    </DrawerContext>
-  );
-}
-
-export function useDrawer() {
-  const context = use(DrawerContext);
-  if (!context) {
-    throw new Error("useDrawer must be used within a DrawerProvider");
-  }
-  return context;
-}
 
 function DrawerNavItem({
   label,
@@ -52,9 +24,7 @@ function DrawerNavItem({
       onPress={onPress}
       className="px-4 py-3 mx-2 rounded-[10px] active:bg-muted"
     >
-      <Text className="text-base text-foreground">
-        {label}
-      </Text>
+      <Text className="text-base text-foreground">{label}</Text>
     </Pressable>
   );
 }
@@ -80,9 +50,7 @@ function DrawerChatItem({
         numberOfLines={1}
         className={cn(
           `text-[15px]`,
-          active
-            ? "text-foreground"
-            : "text-muted-foreground",
+          active ? "text-foreground" : "text-muted-foreground",
         )}
       >
         {title}
@@ -98,6 +66,9 @@ export function DrawerContent({
   onNavigate: (path: Href) => void;
   onOpenModal: (path: Href) => void;
 }) {
+  const { chats, activeChatId, userDisplayName, userInitials } = useDrawerViewModel();
+  const { translations } = useI18n();
+
   return (
     <SafeAreaView
       // NOTE: Some issue with uniwind that prevents updates for this component.
@@ -107,7 +78,7 @@ export function DrawerContent({
       {/* Header */}
       <View className="px-4 pt-2 pb-3">
         <Text className="text-[28px] font-bold text-foreground">
-          Chat
+          {translations.nav.chat}
         </Text>
       </View>
 
@@ -116,9 +87,12 @@ export function DrawerContent({
         className="flex-1"
         contentContainerStyle={{ paddingBottom: 8 }}
       >
-        <DrawerNavItem label="Chats" onPress={() => onNavigate("/chats")} />
         <DrawerNavItem
-          label="Settings"
+          label={translations.nav.chats}
+          onPress={() => onNavigate("/chats")}
+        />
+        <DrawerNavItem
+          label={translations.nav.settings}
           onPress={() => {
             if (process.env.EXPO_OS === "android") {
               onNavigate("/(settings)/settings");
@@ -129,13 +103,13 @@ export function DrawerContent({
 
         {/* Recents */}
         <Text className="text-[13px] font-semibold text-muted-foreground px-6 pt-5 pb-1.5">
-          Recents
+          {translations.nav.recents}
         </Text>
-        {MOCK_CHATS.map((chat) => (
+        {chats.map((chat) => (
           <DrawerChatItem
             key={chat.id}
             title={chat.title}
-            active={chat.id === "1"}
+            active={chat.id === activeChatId}
             onPress={() => onNavigate("/")}
           />
         ))}
@@ -152,22 +126,17 @@ export function DrawerContent({
         >
           <View className="w-8 h-8 rounded-full bg-muted items-center justify-center">
             <Text className="text-[13px] font-semibold text-foreground">
-              EB
+              {userInitials}
             </Text>
           </View>
-          <Text className="text-sm text-foreground">
-            Evan Bacon
-          </Text>
+          <Text className="text-sm text-foreground">{userDisplayName}</Text>
         </TouchableGlass>
         <View className="flex-1" />
         <TouchableGlass
           onPress={() => onNavigate("/")}
           className="w-10 h-10 rounded-full bg-foreground active:bg-muted items-center justify-center"
         >
-          <Icon
-            icon={Plus}
-            className="w-6 h-6 text-background"
-          />
+          <Icon icon={Plus} className="w-6 h-6 text-background" />
         </TouchableGlass>
       </View>
     </SafeAreaView>

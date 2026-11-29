@@ -1,10 +1,21 @@
 import { Sidebar, SidebarToggle } from "@/components/sidebar";
 import "@/global.css";
+import { useI18n } from "@/i18n";
+import { AppProviders } from "@/providers";
 import { Slot } from "expo-router";
 import { useState } from "react";
 import { Pressable, Text, View } from "react-native";
 
 export default function RootLayout() {
+  return (
+    <AppProviders>
+      <WebShell />
+    </AppProviders>
+  );
+}
+
+function WebShell() {
+  const { translations } = useI18n();
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
 
@@ -30,7 +41,7 @@ export default function RootLayout() {
           <View className="hidden md:flex md:ml-auto md:flex-row md:items-center md:gap-2">
             <Pressable className="flex h-8 flex-row items-center gap-1.5 rounded-lg bg-foreground px-4 hover:bg-foreground/90">
               <Text className="text-[13px] font-medium text-background">
-                Launch now
+                {translations.nav.launchNow}
               </Text>
             </Pressable>
           </View>

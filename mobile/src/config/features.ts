@@ -1,0 +1,6 @@
+export const FEATURE_FLAGS = {
+  ENABLE_ATTACHMENTS_PICKER: true,
+  ENABLE_MODEL_PICKER: true,
+  ENABLE_CHATS_HISTORY: true,
+  ENABLE_SETTINGS_MODAL: true,
+} as const;

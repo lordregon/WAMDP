@@ -1,4 +1,5 @@
-import { MOCK_CHATS } from "@/utils/mock-chats";
+import { useI18n } from "@/i18n";
+import { useDrawerViewModel } from "@/view-models";
 import * as ContextMenu from "@radix-ui/react-context-menu";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import * as Tooltip from "@radix-ui/react-tooltip";
@@ -55,17 +56,11 @@ function SidebarTooltip({
   );
 }
 
-const NAV_ITEMS = [
-  { href: "/", label: "Chats" },
-  { href: "/settings", label: "Settings" },
-] as const;
-
-
 /**
  * Sidebar matching the native drawer content layout:
  * - Bold "Chat" title
  * - Nav items (Chats, Settings)
- * - Scrollable "Recents" section with mock chat history
+ * - Scrollable "Recents" section with cached chat history
  * - Footer with user avatar + new chat button
  *
  * Collapses on desktop, slides on mobile.
@@ -82,6 +77,14 @@ export function Sidebar({
   onCollapse: () => void;
 }) {
   const pathname = usePathname();
+  const { chats, activeChatId, userDisplayName, userInitials, signOut } =
+    useDrawerViewModel();
+  const { translations } = useI18n();
+
+  const navItems = [
+    { href: "/", label: translations.nav.chats },
+    { href: "/settings", label: translations.nav.settings },
+  ] as const;
 
   return (
     <>
@@ -116,7 +119,7 @@ export function Sidebar({
           <View className="flex flex-row items-center px-4 pt-5 pb-3">
             <View className="flex flex-row items-center justify-between flex-1">
               <Text className="text-[28px] font-bold text-foreground">
-                Chat
+                {translations.nav.chat}
               </Text>
               <View className="flex flex-row items-center gap-1">
                 {/* Close button on mobile */}
@@ -145,7 +148,7 @@ export function Sidebar({
             contentContainerStyle={{ paddingBottom: 8 }}
           >
             {/* Nav items */}
-            {NAV_ITEMS.map((item) => {
+            {navItems.map((item) => {
               const isActive = pathname === item.href;
               return (
                 <Link key={item.href} href={item.href as any} asChild>
@@ -172,10 +175,10 @@ export function Sidebar({
 
             {/* Recents */}
             <Text className="text-[13px] font-semibold text-muted-foreground/60 px-6 pt-5 pb-1.5 uppercase tracking-wider">
-              Recents
+              {translations.nav.recents}
             </Text>
-            {MOCK_CHATS.map((chat) => {
-              const isActive = chat.id === "1";
+            {chats.map((chat) => {
+              const isActive = chat.id === activeChatId;
               return (
                 <ContextMenu.Root key={chat.id}>
                   <ContextMenu.Trigger asChild>
@@ -204,24 +207,24 @@ export function Sidebar({
                     <ContextMenu.Content className={MENU_CONTENT_CLASS}>
                       <ContextMenu.Item className={MENU_ITEM_CLASS}>
                         <Pin size={14} strokeWidth={1.5} />
-                        Pin chat
+                        {translations.nav.pinChat}
                       </ContextMenu.Item>
                       <ContextMenu.Item className={MENU_ITEM_CLASS}>
                         <Edit3 size={14} strokeWidth={1.5} />
-                        Rename
+                        {translations.nav.rename}
                       </ContextMenu.Item>
                       <ContextMenu.Item className={MENU_ITEM_CLASS}>
                         <Share size={14} strokeWidth={1.5} />
-                        Share
+                        {translations.nav.share}
                       </ContextMenu.Item>
                       <ContextMenu.Item className={MENU_ITEM_CLASS}>
                         <Archive size={14} strokeWidth={1.5} />
-                        Archive
+                        {translations.nav.archive}
                       </ContextMenu.Item>
                       <ContextMenu.Separator className={MENU_SEPARATOR_CLASS} />
                       <ContextMenu.Item className={MENU_DESTRUCTIVE_CLASS}>
                         <Trash2 size={14} strokeWidth={1.5} />
-                        Delete
+                        {translations.nav.delete}
                       </ContextMenu.Item>
                     </ContextMenu.Content>
                   </ContextMenu.Portal>
@@ -235,7 +238,7 @@ export function Sidebar({
         {isCollapsed && (
           <Tooltip.Provider delayDuration={200}>
             <View className="flex flex-col items-center gap-1 pt-3 px-1.5">
-              <SidebarTooltip label="Open sidebar">
+              <SidebarTooltip label={translations.nav.openSidebar}>
                 <Pressable
                   onPress={onCollapse}
                   className="sidebar-toggle-btn flex h-9 w-9 items-center justify-center rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground"
@@ -248,14 +251,14 @@ export function Sidebar({
                   </View>
                 </Pressable>
               </SidebarTooltip>
-              <SidebarTooltip label="New chat">
+              <SidebarTooltip label={translations.nav.newChat}>
                 <Link href="/" asChild>
                   <Pressable className="flex h-9 w-9 items-center justify-center rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground">
                     <SquarePen size={18} strokeWidth={1.5} />
                   </Pressable>
                 </Link>
               </SidebarTooltip>
-              <SidebarTooltip label="Delete chat">
+              <SidebarTooltip label={translations.nav.deleteChat}>
                 <Pressable className="flex h-9 w-9 items-center justify-center rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground">
                   <Trash2 size={18} strokeWidth={1.5} />
                 </Pressable>
@@ -276,10 +279,12 @@ export function Sidebar({
                   <Pressable className="flex flex-row items-center gap-2.5 rounded-full hover:opacity-70 active:opacity-60">
                     <View className="rounded-full bg-muted items-center justify-center shrink-0 w-8 h-8">
                       <Text className="font-semibold text-foreground text-[13px]">
-                        EB
+                        {userInitials}
                       </Text>
                     </View>
-                    <Text className="text-sm text-foreground">Evan Bacon</Text>
+                    <Text className="text-sm text-foreground">
+                      {userDisplayName}
+                    </Text>
                   </Pressable>
                 </DropdownMenu.Trigger>
                 <DropdownMenu.Portal>
@@ -291,18 +296,21 @@ export function Sidebar({
                   >
                     <DropdownMenu.Item className={MENU_ITEM_CLASS}>
                       <User size={14} strokeWidth={1.5} />
-                      Profile
+                      {translations.nav.profile}
                     </DropdownMenu.Item>
                     <DropdownMenu.Item className={MENU_ITEM_CLASS}>
                       <Settings size={14} strokeWidth={1.5} />
-                      Settings
+                      {translations.nav.settings}
                     </DropdownMenu.Item>
                     <DropdownMenu.Separator
                       className={MENU_SEPARATOR_CLASS}
                     />
-                    <DropdownMenu.Item className={MENU_DESTRUCTIVE_CLASS}>
+                    <DropdownMenu.Item
+                      className={MENU_DESTRUCTIVE_CLASS}
+                      onSelect={() => void signOut()}
+                    >
                       <LogOut size={14} strokeWidth={1.5} />
-                      Sign out
+                      {translations.nav.signOut}
                     </DropdownMenu.Item>
                   </DropdownMenu.Content>
                 </DropdownMenu.Portal>

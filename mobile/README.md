@@ -1,56 +1,81 @@
-# Welcome to your Expo app 👋
+# Orvia Mobile Application
 
-This is an [Expo](https://expo.dev) project created with [`create-expo-app`](https://www.npmjs.com/package/create-expo-app).
+Cross-platform React Native (Expo SDK 58) mobile client for **Orvia (WAMDP)**, structured with an **MVVM (Model-View-ViewModel)** and **component-oriented** architecture while preserving the original Expo template screens and visual layout for issue #131.
 
-## Get started
+## Quick Start
 
-1. Install dependencies
+1. **Install dependencies**
 
    ```bash
+   cd mobile
    npm install
    ```
 
-2. Start the app
+2. **Configure environment variables**
 
    ```bash
-   npx expo start
+   cp .env.example .env.local
    ```
 
-In the output, you'll find options to open the app in a
+   Set `EXPO_PUBLIC_API_URL` to your Orvia API address (defaults to your Metro packager LAN host on port `8084`, `http://10.0.2.2:8084` on Android emulator, or `http://localhost:8084` elsewhere).
+   Set `EXPO_PUBLIC_MOCK_AI=1` to use the local mock streaming responses without calling `/api/chat`.
 
-- [development build](https://docs.expo.dev/develop/development-builds/introduction/)
-- [Android emulator](https://docs.expo.dev/workflow/android-studio-emulator/)
-- [iOS simulator](https://docs.expo.dev/workflow/ios-simulator/)
-- [Expo Go](https://expo.dev/go), a limited sandbox for trying out app development with Expo
+3. **Run & verify**
 
-You can start developing by editing the files inside the **app** directory. This project uses [file-based routing](https://docs.expo.dev/router/introduction).
+   ```bash
+   npm run start       # Start Expo dev server
+   npm run android     # Run on Android emulator or device
+   npm run web         # Run web target
+   npm run typecheck   # tsc --noEmit
+   npm run lint        # expo lint
+   ```
 
-## Get a fresh project
+---
 
-When you're ready, run:
+## Architecture (MVVM + Component-Oriented)
 
-```bash
-npm run reset-project
+Dependency flow is strictly one-directional:
+
+```text
+app/ (Expo Router routes) ─▶ views/ (UI screens) ─▶ view-models/ (hooks & contexts) ─▶ services/ (API, SQLite, auth)
+                                   │                                                           │
+                                   ▼                                                           ▼
+                              components/                                                   models/
 ```
 
-This command will move the starter code to the **app-example** directory and create a blank **app** directory where you can start developing.
+```text
+mobile/src/
+├── app/               # Thin Expo Router route entrypoints (routing & navigation params only)
+├── views/             # Presentation screens bound to ViewModels (never call services directly)
+├── view-models/       # Stateful hooks & session/model/drawer contexts coordinating Models & Services
+├── models/            # Pure TypeScript domain contracts (auth, chat, document, space, preferences)
+├── services/          # External I/O layer:
+│   ├── api/           #   Fetch HTTP client with EXPO_PUBLIC_API_URL, Bearer token & ApiError handling
+│   ├── storage/       #   expo-sqlite local database (orvia.db) + versioned migrations + web fallback
+│   ├── auth-service.ts
+│   └── chat-service.ts
+├── components/        # Reusable component-oriented UI primitives (chat/, markdown/, PermissionGate, DrawerContent, Sidebar, MainHeader)
+├── providers/         # Root provider composition (theme, i18n, session, model, drawer)
+├── i18n/              # Internationalization (French `fr` primary, English `en` supported)
+├── theme/             # Light / Dark / System theme management synced with Uniwind & SQLite
+├── utils/             # Permission helpers (`permissions.ts`), tailwind & system UI utilities
+└── config/            # Environment resolution (`env.ts`) and feature flags (`features.ts`)
+```
 
-### Other setup steps
+### Layer Rules
 
-- To set up ESLint for linting, run `npx expo lint`, or follow our guide on ["Using ESLint and Prettier"](https://docs.expo.dev/guides/using-eslint/)
-- If you'd like to set up unit testing, follow our guide on ["Unit Testing with Jest"](https://docs.expo.dev/develop/unit-testing/)
-- Learn more about the TypeScript setup in this template in our guide on ["Using TypeScript"](https://docs.expo.dev/guides/typescript/)
+1. **Routes (`src/app/`)**: Expo Router files only (`index`, `chats`, `attachments`, `model-picker`, `(settings)/*`, `_layout`, `_layout.web`). Routes hold no business logic or direct service calls.
+2. **Views (`src/views/`)**: Pure presentation components. They read state/actions from `src/view-models/` and localized strings from `src/i18n/`, and never import from `src/services/`.
+3. **ViewModels (`src/view-models/`)**: Screen hooks (`useMockChatViewModel`, `useAiChatViewModel`, `useChatsViewModel`, `useAttachmentsViewModel`, `useModelPickerViewModel`, `useSettingsViewModel`, `useProfileViewModel`, `useCapabilitiesViewModel`, `useDrawerViewModel`) and app contexts (`AppSessionProvider`, `ModelProvider`, `DrawerProvider`).
+4. **Models (`src/models/`)**: Pure TypeScript interfaces and types with no React or I/O dependencies.
+5. **Services (`src/services/`)**:
+   - **API Client (`src/services/api/api-client.ts`)**: Reads base URL from `EXPO_PUBLIC_API_URL` (via `src/config/env.ts`), attaches `Authorization: Bearer <token>`, enforces request timeouts, and handles `401` callbacks.
+   - **SQLite Storage (`src/services/storage/database.ts`)**: Initializes `orvia.db` via `expo-sqlite` with WAL mode, versioned `schema_migrations`, `app_preferences`, `spaces`, `conversations`, `messages`, `documents`, and `sync_queue`, paired with `database.web.ts` for web builds.
 
-## Learn more
+---
 
-To learn more about developing your project with Expo, look at the following resources:
+## Cross-Cutting Capabilities (#131)
 
-- [Expo documentation](https://docs.expo.dev/): Learn fundamentals, or go into advanced topics with our [guides](https://docs.expo.dev/guides).
-- [Learn Expo tutorial](https://docs.expo.dev/tutorial/introduction/): Follow a step-by-step tutorial where you'll create a project that runs on Android, iOS, and the web.
-
-## Join the community
-
-Join our community of developers creating universal apps.
-
-- [Expo on GitHub](https://github.com/expo/expo): View our open source platform and contribute.
-- [Discord community](https://chat.expo.dev): Chat with Expo users and ask questions.
+- **Internationalization (`src/i18n/`)**: French (`fr`) is configured as the primary language (§6) with English (`en`) supported. Tapping the language row in Settings toggles `FR` / `EN` and persists the choice in SQLite.
+- **Theming (`src/theme/`, `src/global.css`)**: Supports `system`, `light`, and `dark` appearances synced with Uniwind and React Navigation themes, persisted in SQLite, while keeping the original template design tokens.
+- **Permissions (`src/utils/permissions.ts`, `src/components/permission-gate.tsx`)**: Evaluates Orvia backend permission codes (`documents:create`, `documents:manage`, `documents:read`, `messages:send`, `answers:save`, `sync:execute`, etc.) so ViewModels and `<PermissionGate>` can show or hide features such as file/document import once authenticated.

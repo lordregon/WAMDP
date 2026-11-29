@@ -1,14 +1,15 @@
 import { Icon } from "@/components/icon";
-import { useModel } from "@/components/model-context";
+import { useI18n } from "@/i18n";
+import { useDrawer, useModel } from "@/view-models";
 import { Link, Stack } from "expo-router";
 import { ChevronDown, Glasses, Menu } from "lucide-react-native";
 import { Pressable, Text, View } from "react-native";
-import { useDrawer } from "./drawer-content";
 
 function HeaderTitleMenu() {
   const { models, selectedModel, extendedThinking } = useModel();
+  const { translations } = useI18n();
   const selected = models.find((m) => m.id === selectedModel);
-  const subtitle = extendedThinking ? "Extended" : undefined;
+  const subtitle = extendedThinking ? translations.chat.extendedSubtitle : undefined;
 
   return (
     <Link href="/model-picker" asChild>
@@ -18,7 +19,7 @@ function HeaderTitleMenu() {
       >
         <View className="flex-row items-center gap-1">
           <Text className="text-[17px] font-semibold text-foreground">
-            {selected?.label ?? "Model"}
+            {selected?.label ?? translations.chat.modelFallback}
           </Text>
           <Icon icon={ChevronDown} className="w-3 h-3 text-foreground" />
         </View>
@@ -32,6 +33,8 @@ function HeaderTitleMenu() {
 
 export function MainHeader() {
   const { openDrawer } = useDrawer();
+  const { translations } = useI18n();
+
   return (
     <>
       {process.env.EXPO_OS === "ios" ? (
@@ -43,7 +46,7 @@ export function MainHeader() {
         <Stack.Toolbar placement="left" asChild>
           <Pressable
             onPress={openDrawer}
-            accessibilityLabel="Open drawer"
+            accessibilityLabel={translations.nav.openDrawerLabel}
             accessibilityRole="button"
             className="p-2 -ml-1 active:opacity-60"
           >
@@ -64,7 +67,7 @@ export function MainHeader() {
         // TODO: Migrate to unified Toolbar support for Android in SDK 56
         <Stack.Toolbar placement="right" asChild>
           <Pressable
-            accessibilityLabel="Reader"
+            accessibilityLabel={translations.nav.readerLabel}
             accessibilityRole="button"
             className="p-2 -mr-1 active:opacity-60"
           >
