@@ -13,7 +13,7 @@ export interface ProcessingStep {
 export function useImportViewModel() {
   const [fileName, setFileName] = useState<string | null>(null);
 
-  const pickFile = () => setFileName("Chapitre-5-Probabilités.pdf");
+  const pickFile = () => setFileName("Contrat-de-service-2026.pdf");
 
   const steps: ProcessingStep[] = [
     { key: "upload", status: fileName ? "done" : "pending" },

@@ -1,8 +1,8 @@
 # Orvia — mobile app
 
-React Native (Expo SDK 58) app for **students, staff and guests** of the platform. Platform and school
-administrators use the web portal; a staff member with the document-management permission also gets the
-Import screen here.
+React Native (Expo SDK 58) app of Orvia: an assistant that answers from **the documents imported in a
+workspace**, whatever their subject. It is used by **members, guests and document managers**; platform
+administrators use the web portal, and a document manager also gets the Import screen here.
 
 Screens adapt to the signed-in person through **permissions**, never through a role name.
 
@@ -53,8 +53,8 @@ Rules of the house:
 The tab bar is built from `src/services/permissions.ts`: each tab declares the permission it needs and
 `visibleTabs(role)` filters them.
 
-| Tab | Permission | Student | Guest | Staff | Staff + `documents:manage` |
-|---|---|:--:|:--:|:--:|:--:|
+| Tab | Permission | Member | Guest | Contributor | Contributor + `documents:manage` |
+|---|:--:|:--:|:--:|:--:|:--:|
 | Chat (assistant) | — | ✅ | ✅ | ✅ | ✅ |
 | Library (spaces → documents → viewer) | `documents:read` | ✅ | ✅ | ✅ | ✅ |
 | Import (file → processing) | `import:use` | — | — | — | ✅ |
@@ -74,8 +74,8 @@ holds the two preferences: **language (FR/EN)** and **appearance (system/light/d
 
 ### Reviewing the variants
 
-There is no sign-in yet. Profile has a **demo role** switch (Étudiant / Invité / Personnel / Personnel –
-gestion de documents) that changes the visible tabs and screens on the spot. Every list also has a small
+There is no sign-in yet. Profile has a **demo role** switch (Membre / Invité / Contributeur / Contributeur
+– gestion de documents) that changes the visible tabs and screens on the spot. Every list also has a small
 **state switcher** (Normal / Vide / Chargement / Erreur) to review those layouts. Both go away with the
 data integration.
 
@@ -109,7 +109,7 @@ This issue is **screens and structure only**: no authentication, no API call, no
 | Piece | State |
 |---|---|
 | Routes, views, view-models, models, UI kit, theme, fonts, logo, i18n, permissions | Working |
-| Data on the screens | `src/demo/demo-data.ts` (demo school, groups, documents, conversations, saved answers) |
+| Data on the screens | `src/demo/demo-data.ts` (demo workspace, groups, documents, conversations, saved answers) |
 | Session | Demo role (`src/services/auth/session.ts`); the Google button only opens the tabs |
 | API client | `src/services/api/client.ts`: base URL from the environment, one stubbed `getHealth()` |
 | SQLite | `src/services/storage/schema.ts`: the tables and indexes, nothing executed yet |

@@ -22,7 +22,7 @@ const SessionContext = createContext<SessionValue | null>(null);
  * (tabs, import screen, saved answers) is derived from its permissions rather than from the role name.
  */
 export function SessionProvider({ children }: { children: ReactNode }) {
-  const [role, setRole] = useState<DemoRole>("student");
+  const [role, setRole] = useState<DemoRole>("member");
 
   const can = useCallback((permission: MobilePermission) => roleCan(role, permission), [role]);
 

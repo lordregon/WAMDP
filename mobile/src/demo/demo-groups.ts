@@ -4,9 +4,9 @@ import type { DemoRole } from "@/services/permissions";
 export interface MyGroup {
   id: string;
   name: string;
-  /** class / department / team */
-  type: "class" | "department" | "team";
-  schoolName: string;
+  /** team / department / project */
+  type: "team" | "department" | "project";
+  workspaceName: string;
   memberCount: number;
   /** The role the person holds in that group, for the label of the card. */
   role: string;
@@ -15,92 +15,92 @@ export interface MyGroup {
 }
 
 const GROUPS_BY_ROLE: Record<DemoRole, MyGroup[]> = {
-  student: [
+  member: [
     {
       id: "grp-1",
-      name: "Classe 4-ISI-A",
-      type: "class",
-      schoolName: "Lycée Démo Orvia",
-      memberCount: 32,
-      role: "Étudiant",
+      name: "Équipe Produit",
+      type: "team",
+      workspaceName: "Espace démo Orvia",
+      memberCount: 12,
+      role: "Membre",
       sinceLabel: "Septembre 2025",
-      documentCount: 8,
+      documentCount: 6,
     },
     {
       id: "grp-2",
-      name: "Mathématiques — option A",
+      name: "Département Juridique",
       type: "department",
-      schoolName: "Lycée Démo Orvia",
-      memberCount: 18,
-      role: "Étudiant",
+      workspaceName: "Espace démo Orvia",
+      memberCount: 5,
+      role: "Membre",
       sinceLabel: "Septembre 2025",
-      documentCount: 5,
+      documentCount: 9,
     },
     {
       id: "grp-3",
-      name: "Club robotique",
-      type: "team",
-      schoolName: "Lycée Démo Orvia",
-      memberCount: 11,
-      role: "Étudiant",
+      name: "Projet Atlas",
+      type: "project",
+      workspaceName: "Espace démo Orvia",
+      memberCount: 8,
+      role: "Membre",
       sinceLabel: "Novembre 2025",
-      documentCount: 2,
+      documentCount: 4,
     },
   ],
   guest: [
     {
       id: "grp-4",
-      name: "Parents — 4-ISI-A",
-      type: "team",
-      schoolName: "Lycée Démo Orvia",
-      memberCount: 24,
+      name: "Projet Atlas",
+      type: "project",
+      workspaceName: "Espace démo Orvia",
+      memberCount: 8,
       role: "Invité",
       sinceLabel: "Octobre 2025",
-      documentCount: 3,
+      documentCount: 4,
     },
   ],
-  staff: [
+  contributor: [
     {
-      id: "grp-5",
-      name: "Classe 4-ISI-A",
-      type: "class",
-      schoolName: "Lycée Démo Orvia",
-      memberCount: 32,
-      role: "Personnel",
+      id: "grp-2",
+      name: "Département Juridique",
+      type: "department",
+      workspaceName: "Espace démo Orvia",
+      memberCount: 5,
+      role: "Contributeur",
       sinceLabel: "Septembre 2024",
-      documentCount: 8,
+      documentCount: 9,
     },
     {
-      id: "grp-6",
-      name: "Département Mathématiques",
-      type: "department",
-      schoolName: "Lycée Démo Orvia",
-      memberCount: 9,
-      role: "Personnel",
+      id: "grp-3",
+      name: "Projet Atlas",
+      type: "project",
+      workspaceName: "Espace démo Orvia",
+      memberCount: 8,
+      role: "Contributeur",
       sinceLabel: "Septembre 2024",
-      documentCount: 12,
+      documentCount: 4,
     },
   ],
-  staffManager: [
+  manager: [
     {
-      id: "grp-5",
-      name: "Classe 4-ISI-A",
-      type: "class",
-      schoolName: "Lycée Démo Orvia",
-      memberCount: 32,
-      role: "Personnel",
+      id: "grp-2",
+      name: "Département Juridique",
+      type: "department",
+      workspaceName: "Espace démo Orvia",
+      memberCount: 5,
+      role: "Gestionnaire",
       sinceLabel: "Septembre 2024",
-      documentCount: 8,
+      documentCount: 9,
     },
     {
-      id: "grp-6",
-      name: "Département Mathématiques",
-      type: "department",
-      schoolName: "Lycée Démo Orvia",
-      memberCount: 9,
-      role: "Personnel",
+      id: "grp-3",
+      name: "Projet Atlas",
+      type: "project",
+      workspaceName: "Espace démo Orvia",
+      memberCount: 8,
+      role: "Gestionnaire",
       sinceLabel: "Septembre 2024",
-      documentCount: 12,
+      documentCount: 4,
     },
   ],
 };

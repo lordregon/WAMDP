@@ -1,5 +1,5 @@
 import { FlatList, StyleSheet, Text, View } from "react-native";
-import { Building2, School, Users } from "lucide-react-native";
+import { Building2, Folder, Users } from "lucide-react-native";
 
 import { Icon } from "@/components/icon";
 import { Screen } from "@/components/ui/screen";
@@ -14,10 +14,10 @@ import { RADIUS } from "@/theme/tokens";
 import type { MyGroup } from "@/demo/demo-groups";
 import { useGroupsViewModel } from "@/view-models/groups/use-groups-view-model";
 
-const TYPE_ICON = { class: School, department: Building2, team: Users } as const;
+const TYPE_ICON = { team: Users, department: Building2, project: Folder } as const;
 
 /**
- * "Mes groupes" (#131): every group the person belongs to — the classes, departments and teams that
+ * "Mes groupes" (#131): every group the person belongs to — the teams, departments and projects that
  * decide which documents they see. Reached from the history drawer and from the Profile screen.
  */
 export function GroupsView() {
@@ -80,7 +80,7 @@ function GroupCard({ group }: { group: MyGroup }) {
             {group.name}
           </Text>
           <Text style={{ fontSize: 12.5, color: colors.textMuted, marginTop: 2 }} numberOfLines={1}>
-            {group.schoolName} · {group.memberCount} {t.groups.memberCount} · {group.documentCount} {t.groups.documents}
+            {group.workspaceName} · {group.memberCount} {t.groups.memberCount} · {group.documentCount} {t.groups.documents}
           </Text>
         </View>
       </View>

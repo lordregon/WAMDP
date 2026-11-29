@@ -38,7 +38,7 @@ export function DocumentView({ documentId }: { documentId: string }) {
       <SectionTitle>{t.library.document}</SectionTitle>
       <Card>
         <MetaRow label={t.library.updated} value={document.updatedLabel} />
-        <MetaRow label={t.profile.school} value={session.user.schoolName} />
+        <MetaRow label={t.profile.workspace} value={session.user.workspaceName} />
         <MetaRow label={t.chat.sources} value={document.audience} />
       </Card>
 

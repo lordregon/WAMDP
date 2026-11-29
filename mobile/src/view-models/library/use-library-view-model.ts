@@ -4,7 +4,7 @@ import { DEMO_DOCUMENTS, DEMO_SPACES } from "@/demo/demo-data";
 import type { DocumentItem, ScreenState, Space } from "@/models";
 
 /**
- * View-models of the library (#131): the spaces of the school, the documents of a space and one
+ * View-models of the library (#131): the spaces of the workspace, the documents of a space and one
  * document. All three read the demo data; the API calls arrive with the documents issue.
  */
 export function useSpacesViewModel() {

@@ -1,5 +1,5 @@
 import { FlatList, Pressable, StyleSheet, Text, View } from "react-native";
-import { BookOpen, ChevronRight, Folder, Megaphone } from "lucide-react-native";
+import { ChevronRight, FileText, Folder, Users } from "lucide-react-native";
 import { useRouter } from "expo-router";
 
 import { Icon } from "@/components/icon";
@@ -15,9 +15,9 @@ import type { Space } from "@/models";
 import { useSession } from "@/services/auth/session-provider";
 import { useSpacesViewModel } from "@/view-models/library/use-library-view-model";
 
-const SPACE_ICON = { book: BookOpen, folder: Folder, megaphone: Megaphone } as const;
+const SPACE_ICON = { contract: FileText, people: Users, project: Folder } as const;
 
-/** Library home (#131): the spaces of the school, with the number of documents in each. */
+/** Library home (#131): the spaces of the workspace, with the number of documents in each. */
 export function LibraryView() {
   const { spaces, state, setState } = useSpacesViewModel();
   const { t } = useI18n();
@@ -25,7 +25,7 @@ export function LibraryView() {
   const router = useRouter();
 
   return (
-    <Screen title={t.library.title} subtitle={session.user.schoolName}>
+    <Screen title={t.library.title} subtitle={session.user.workspaceName}>
       {state === "loading" ? (
         <LoadingState />
       ) : state === "error" ? (

@@ -19,7 +19,7 @@ import type { ThemeMode } from "@/theme/tokens";
 /**
  * Profile (#131): who is signed in (demo), the rights the screens depend on, and the two preferences of
  * the app — language (FR/EN) and appearance (light/dark/system). Plus the demo role switcher that lets a
- * reviewer see the student, guest, staff and document-manager variants.
+ * reviewer see the member, guest, contributor and document-manager variants.
  */
 export function ProfileView() {
   const { user, devices, sync, role, setRole, capabilities } = useProfileViewModel();

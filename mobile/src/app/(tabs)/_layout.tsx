@@ -9,7 +9,7 @@ import { useSession } from "@/services/auth/session-provider";
 
 /**
  * The tab bar (#131): five destinations at most, filtered by the session's permissions —
- * a guest sees Chat and Profile, a student adds Library and Saved, staff with `documents:manage` adds
+ * a guest sees Chat and Profile, a member adds Library and Saved, a document manager adds
  * Import. Hidden screens stay declared with `href: null` so the file exists but has no tab.
  */
 export default function TabsLayout() {

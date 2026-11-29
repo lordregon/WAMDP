@@ -10,7 +10,7 @@ export interface Space {
   name: string;
   description: string;
   documentCount: number;
-  icon: "book" | "folder" | "megaphone";
+  icon: "contract" | "people" | "project";
 }
 
 export interface DocumentItem {
@@ -58,8 +58,8 @@ export interface SavedAnswer {
 export interface UserSummary {
   fullName: string;
   email: string;
-  roleLabelKey: "student" | "guest" | "staff" | "staffManager";
-  schoolName: string;
+  roleLabelKey: "member" | "guest" | "contributor" | "manager";
+  workspaceName: string;
   groupName: string;
 }
 

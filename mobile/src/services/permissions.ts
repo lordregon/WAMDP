@@ -2,11 +2,11 @@
  * Permissions of the mobile app (#131) — the same codes as the backend and the web portal, so a screen
  * asks for `documents:manage` rather than "is this person staff?".
  *
- * The app is used by students, staff and guests; platform and school administrators stay on the web
+ * The app is used by members, guests and document managers; platform administrators stay on the web
  * portal. `DemoRole` stands in for the signed-in user while the screens are being built (no real login
  * yet): it maps to a set of permissions, and the tab bar and the screens read that set.
  */
-export type DemoRole = "student" | "guest" | "staff" | "staffManager";
+export type DemoRole = "member" | "guest" | "contributor" | "manager";
 
 export type MobilePermission =
   | "conversations:create"
@@ -17,13 +17,13 @@ export type MobilePermission =
   | "documents:manage"
   | "import:use";
 
-/** What each demo role may do. Students and staff differ only by the document-management rights. */
+/** What each demo role may do. Members and contributors differ only by the document-management rights. */
 const ROLE_PERMISSIONS: Record<DemoRole, MobilePermission[]> = {
-  student: ["conversations:create", "conversations:read", "answers:save", "documents:read", "documents:offline"],
+  member: ["conversations:create", "conversations:read", "answers:save", "documents:read", "documents:offline"],
   guest: ["conversations:read", "documents:read"],
-  staff: ["conversations:create", "conversations:read", "answers:save", "documents:read", "documents:offline"],
-  // Staff with the document-management permission: also gets the Import screen (upload + processing).
-  staffManager: [
+  contributor: ["conversations:create", "conversations:read", "answers:save", "documents:read", "documents:offline"],
+  // The document manager: also gets the Import screen (upload + processing).
+  manager: [
     "conversations:create",
     "conversations:read",
     "answers:save",
@@ -34,7 +34,7 @@ const ROLE_PERMISSIONS: Record<DemoRole, MobilePermission[]> = {
   ],
 };
 
-export const DEMO_ROLES: DemoRole[] = ["student", "guest", "staff", "staffManager"];
+export const DEMO_ROLES: DemoRole[] = ["member", "guest", "contributor", "manager"];
 
 export function permissionsFor(role: DemoRole): MobilePermission[] {
   return ROLE_PERMISSIONS[role];
