@@ -83,6 +83,7 @@ export function Sidebar({
 
   const navItems = [
     { href: "/", label: translations.nav.chats },
+    { href: "/spaces", label: translations.nav.spaces },
     { href: "/settings", label: translations.nav.settings },
   ] as const;
 

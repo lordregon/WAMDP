@@ -107,6 +107,16 @@ function StackLayout() {
       />
 
       <Stack.Screen
+        name="spaces"
+        options={{
+          title: translations.nav.spaces,
+          animation: "none",
+          headerLargeTitleShadowVisible: false,
+          gestureEnabled: false,
+        }}
+      />
+
+      <Stack.Screen
         name="attachments"
         options={{
           title: translations.nav.attachments,
