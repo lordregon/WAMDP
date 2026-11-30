@@ -4,6 +4,7 @@ export const en: AppTranslations = {
   nav: {
     chat: "Chat",
     chats: "Chats",
+    spaces: "Spaces",
     settings: "Settings",
     profile: "Profile",
     capabilities: "Capabilities",
@@ -47,6 +48,20 @@ export const en: AppTranslations = {
     daysAgo: "{{count}} days ago",
     weekAgo: "{{count}} week ago",
     weeksAgo: "{{count}} weeks ago",
+  },
+  spaces: {
+    title: "Spaces",
+    searchPlaceholder: "Search spaces",
+    empty: "No spaces yet",
+    emptyHint: "Spaces you can access will appear here.",
+    emptySearch: "No spaces found for “{{query}}”",
+    refresh: "Refresh",
+    retry: "Retry",
+    loadingMore: "Loading more spaces",
+    errorNetwork: "Could not reach the server. Check your connection and try again.",
+    errorForbidden: "You do not have access to spaces.",
+    errorUnauthenticated: "You are not signed in.",
+    errorGeneric: "Something went wrong while loading your spaces.",
   },
   attachments: {
     camera: "Camera",
