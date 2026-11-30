@@ -89,3 +89,15 @@ mobile/src/
 Spaces are **not** cached in SQLite yet: the `spaces` table is not keyed per user, so caching belongs with the offline/sync work (per-user cache, cleared on logout).
 
 To check the visibility per user in Expo web, set `EXPO_PUBLIC_DEV_EMAIL` (API with `AUTH_DEV_TOOLS=true`) to a different demo user, restart `npm run web`, and compare the lists.
+
+---
+
+## Import a PDF (#136, §4.1)
+
+On `/spaces`, users with `documents:manage` see an **Import PDF** button on each space; the space you tap is the target. Everyone else (students, guests, parents, staff without the right) never sees it. The API still enforces permission and school scope, and its message (400/403/409/413) is shown as is.
+
+- **Picker:** `expo-document-picker` (`application/pdf`, one file). Works on native and on Expo web.
+- **Checks before sending:** the file must be a PDF and at most 50 MB.
+- **Upload:** `documentService.uploadPdf` → `apiClient.upload` → `POST /documents/spaces/:spaceId/upload` (multipart field `file`). Progress comes from `XMLHttpRequest` (`fetch` has no upload progress); it works the same on native and web. The upload has its own 10-minute timeout, can be cancelled, and can be retried after an error.
+- **MVVM:** `use-pdf-import-view-model.ts` (permission, picking, validation, state); the view only renders the state.
+- **Not done yet:** receiving a PDF from another app's share menu (Android share target). It needs a development build and is tracked in a follow-up issue.
