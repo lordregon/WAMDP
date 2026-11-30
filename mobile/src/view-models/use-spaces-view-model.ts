@@ -53,7 +53,13 @@ export function useSpacesViewModel() {
       const controller = new AbortController();
       abortRef.current = controller;
 
-      if (mode === "initial") setIsLoading(true);
+      if (mode === "initial") {
+        setIsLoading(true);
+        setSpaces([]);
+        setTotal(0);
+        setPage(0);
+        setTotalPages(0);
+      }
       if (mode === "refresh") setIsRefreshing(true);
       if (mode === "more") setIsLoadingMore(true);
       if (mode !== "more") setError(null);
@@ -101,17 +107,10 @@ export function useSpacesViewModel() {
     if (!isAuthenticated) {
       requestId.current++;
       abortRef.current?.abort();
-      setSpaces([]);
-      setTotal(0);
-      setPage(0);
-      setTotalPages(0);
-      setIsLoading(false);
-      setIsRefreshing(false);
-      setIsLoadingMore(false);
-      setError("unauthenticated");
       return;
     }
-    setSpaces([]);
+    // Fetch-on-change: fetchPage resets the list and starts the request for the new query/user.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     void fetchPage(1, "initial");
     return () => abortRef.current?.abort();
   }, [isReady, isAuthenticated, userId, fetchPage]);
@@ -139,13 +138,16 @@ export function useSpacesViewModel() {
     void fetchPage(page + 1, "more");
   }, [hasMore, isLoading, isRefreshing, isLoadingMore, error, page, fetchPage]);
 
+  // Signed out (or session lost): never show rows from a previous user.
+  const signedOut = isReady && !isAuthenticated;
+
   return {
-    spaces,
+    spaces: signedOut ? [] : spaces,
     total,
-    isLoading,
+    isLoading: signedOut ? false : isLoading,
     isRefreshing,
     isLoadingMore,
-    error,
+    error: signedOut ? ("unauthenticated" as SpacesErrorKind) : error,
     hasMore,
     searchInput,
     setSearchInput,
