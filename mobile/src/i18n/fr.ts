@@ -2,6 +2,7 @@ export const fr = {
   nav: {
     chat: "Discussion",
     chats: "Discussions",
+    spaces: "Espaces",
     settings: "Paramètres",
     profile: "Profil",
     capabilities: "Capacités",
@@ -45,6 +46,20 @@ export const fr = {
     daysAgo: "Il y a {{count}} jours",
     weekAgo: "Il y a {{count}} semaine",
     weeksAgo: "Il y a {{count}} semaines",
+  },
+  spaces: {
+    title: "Espaces",
+    searchPlaceholder: "Rechercher un espace",
+    empty: "Aucun espace pour le moment",
+    emptyHint: "Les espaces auxquels vous avez accès apparaîtront ici.",
+    emptySearch: "Aucun espace trouvé pour « {{query}} »",
+    refresh: "Actualiser",
+    retry: "Réessayer",
+    loadingMore: "Chargement d'autres espaces",
+    errorNetwork: "Impossible de joindre le serveur. Vérifiez votre connexion et réessayez.",
+    errorForbidden: "Vous n'avez pas accès aux espaces.",
+    errorUnauthenticated: "Vous n'êtes pas connecté.",
+    errorGeneric: "Une erreur est survenue lors du chargement de vos espaces.",
   },
   attachments: {
     camera: "Caméra",

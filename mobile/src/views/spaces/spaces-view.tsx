@@ -1,0 +1,210 @@
+import { Icon } from "@/components/icon";
+import { useI18n } from "@/i18n";
+import type { Space } from "@/models/space";
+import { useDrawer, useSpacesViewModel, type SpacesErrorKind } from "@/view-models";
+import { Stack } from "expo-router";
+import { AlertCircle, FolderOpen, Menu, RefreshCw, Search } from "lucide-react-native";
+import { useMemo, type ReactElement } from "react";
+import {
+  ActivityIndicator,
+  FlatList,
+  Platform,
+  Pressable,
+  RefreshControl,
+  Text,
+  TextInput,
+  View,
+} from "react-native";
+
+const IS_WEB = Platform.OS === "web";
+
+function SpaceRow({ item }: { item: Space }) {
+  return (
+    <View className="px-5 py-4 gap-1 border-b border-border/40">
+      <View className="flex-row items-center justify-between gap-3">
+        <Text numberOfLines={1} className="flex-1 text-[17px] font-medium text-foreground">
+          {item.name}
+        </Text>
+        {item.language ? (
+          <Text className="text-[12px] uppercase text-muted-foreground">{item.language}</Text>
+        ) : null}
+      </View>
+      {item.description ? (
+        <Text numberOfLines={2} className="text-[14px] text-muted-foreground">
+          {item.description}
+        </Text>
+      ) : null}
+    </View>
+  );
+}
+
+function StateMessage({
+  icon,
+  title,
+  hint,
+  actionLabel,
+  onAction,
+}: {
+  icon: typeof Search;
+  title: string;
+  hint?: string;
+  actionLabel?: string;
+  onAction?: () => void;
+}) {
+  return (
+    <View className="items-center justify-center pt-24 gap-3 px-10">
+      <Icon icon={icon} className="w-10 h-10 text-muted-foreground" />
+      <Text className="text-[17px] text-foreground text-center">{title}</Text>
+      {hint ? (
+        <Text className="text-[14px] text-muted-foreground text-center">{hint}</Text>
+      ) : null}
+      {actionLabel && onAction ? (
+        <Pressable
+          onPress={onAction}
+          accessibilityRole="button"
+          className="mt-2 rounded-lg bg-foreground px-5 py-2.5 active:opacity-70"
+        >
+          <Text className="text-[15px] font-medium text-background">{actionLabel}</Text>
+        </Pressable>
+      ) : null}
+    </View>
+  );
+}
+
+export function SpacesView() {
+  const vm = useSpacesViewModel();
+  const { translations, format } = useI18n();
+  const t = translations.spaces;
+
+  const errorMessages = useMemo<Record<SpacesErrorKind, string>>(
+    () => ({
+      network: t.errorNetwork,
+      forbidden: t.errorForbidden,
+      unauthenticated: t.errorUnauthenticated,
+      generic: t.errorGeneric,
+    }),
+    [t],
+  );
+
+  const searchBox = (
+    <View className="px-4 pt-3 pb-2">
+      <View className="flex-row items-center gap-2 rounded-xl bg-card px-3">
+        <Icon icon={Search} className="w-4 h-4 text-muted-foreground" />
+        <TextInput
+          value={vm.searchInput}
+          onChangeText={vm.setSearchInput}
+          placeholder={t.searchPlaceholder}
+          accessibilityLabel={t.searchPlaceholder}
+          autoCapitalize="none"
+          autoCorrect={false}
+          returnKeyType="search"
+          clearButtonMode="while-editing"
+          className="flex-1 py-2.5 text-[16px] text-foreground"
+        />
+      </View>
+    </View>
+  );
+
+  let empty: ReactElement;
+  if (vm.isLoading) {
+    empty = (
+      <View className="pt-24 items-center">
+        <ActivityIndicator accessibilityLabel={t.title} />
+      </View>
+    );
+  } else if (vm.error) {
+    empty = (
+      <StateMessage
+        icon={AlertCircle}
+        title={errorMessages[vm.error]}
+        actionLabel={t.retry}
+        onAction={() => void vm.retry()}
+      />
+    );
+  } else if (vm.isSearching) {
+    empty = (
+      <StateMessage
+        icon={Search}
+        title={format(t.emptySearch, { query: vm.searchInput.trim() })}
+      />
+    );
+  } else {
+    empty = <StateMessage icon={FolderOpen} title={t.empty} hint={t.emptyHint} />;
+  }
+
+  return (
+    <>
+      {IS_WEB ? (
+        <View className="flex-row items-center justify-between px-4 pt-4">
+          <Text className="text-[22px] font-bold text-foreground">{t.title}</Text>
+          <Pressable
+            onPress={() => void vm.refresh()}
+            disabled={vm.isRefreshing || vm.isLoading}
+            accessibilityRole="button"
+            accessibilityLabel={t.refresh}
+            className="flex-row items-center gap-1.5 rounded-lg px-3 py-2 hover:bg-accent active:opacity-60 disabled:opacity-40"
+          >
+            {vm.isRefreshing ? (
+              <ActivityIndicator size="small" />
+            ) : (
+              <Icon icon={RefreshCw} className="w-4 h-4 text-foreground" />
+            )}
+            <Text className="text-[14px] text-foreground">{t.refresh}</Text>
+          </Pressable>
+        </View>
+      ) : null}
+
+      <FlatList
+        data={vm.spaces}
+        keyExtractor={(item) => item.id}
+        renderItem={({ item }) => <SpaceRow item={item} />}
+        ListHeaderComponent={searchBox}
+        ListEmptyComponent={empty}
+        keyboardShouldPersistTaps="handled"
+        contentInsetAdjustmentBehavior="automatic"
+        automaticallyAdjustContentInsets
+        automaticallyAdjustsScrollIndicatorInsets
+        contentContainerClassName="android:pb-safe pb-0"
+        refreshControl={
+          <RefreshControl refreshing={vm.isRefreshing} onRefresh={() => void vm.refresh()} />
+        }
+        onEndReached={vm.loadMore}
+        onEndReachedThreshold={0.4}
+        ListFooterComponent={
+          vm.isLoadingMore ? (
+            <View className="py-4">
+              <ActivityIndicator accessibilityLabel={t.loadingMore} />
+            </View>
+          ) : undefined
+        }
+      />
+
+      {!IS_WEB ? <LeftToolbar /> : null}
+    </>
+  );
+}
+
+function LeftToolbar() {
+  const { openDrawer } = useDrawer();
+  const { translations } = useI18n();
+
+  if (process.env.EXPO_OS === "android") {
+    return (
+      <Stack.Toolbar placement="left" asChild>
+        <Pressable
+          onPress={openDrawer}
+          accessibilityLabel={translations.nav.openDrawerLabel}
+          accessibilityRole="button"
+          className="p-2 -ml-1 active:opacity-60"
+        >
+          <Icon icon={Menu} className="w-6 h-6 text-foreground" />
+        </Pressable>
+      </Stack.Toolbar>
+    );
+  }
+  return (
+    <Stack.Toolbar placement="left">
+      <Stack.Toolbar.Button icon="list.bullet" onPress={openDrawer} />
+    </Stack.Toolbar>
+  );
+}
