@@ -1,9 +1,16 @@
 import { Icon } from "@/components/icon";
+import { PermissionGate } from "@/components/permission-gate";
 import { useI18n } from "@/i18n";
 import type { Space } from "@/models/space";
-import { useDrawer, useSpacesViewModel, type SpacesErrorKind } from "@/view-models";
+import {
+  useDrawer,
+  usePdfImportViewModel,
+  useSpacesViewModel,
+  type PdfImportState,
+  type SpacesErrorKind,
+} from "@/view-models";
 import { Stack } from "expo-router";
-import { AlertCircle, FolderOpen, Menu, RefreshCw, Search } from "lucide-react-native";
+import { AlertCircle, FolderOpen, Menu, RefreshCw, Search, Upload } from "lucide-react-native";
 import { useMemo, type ReactElement } from "react";
 import {
   ActivityIndicator,
@@ -18,7 +25,91 @@ import {
 
 const IS_WEB = Platform.OS === "web";
 
-function SpaceRow({ item }: { item: Space }) {
+type PdfImport = ReturnType<typeof usePdfImportViewModel>;
+
+function ImportStatus({ pdf, state }: { pdf: PdfImport; state: PdfImportState }) {
+  const { translations, format } = useI18n();
+  const t = translations.spaces;
+
+  if (state.status === "idle") return null;
+
+  if (state.status === "picking") {
+    return <Text className="text-[13px] text-muted-foreground">{t.importPicking}</Text>;
+  }
+
+  if (state.status === "uploading") {
+    return (
+      <View className="gap-1.5">
+        <Text numberOfLines={1} className="text-[13px] text-muted-foreground">
+          {format(t.importUploading, { file: state.fileName, percent: state.percent })}
+        </Text>
+        <View
+          accessibilityRole="progressbar"
+          accessibilityValue={{ min: 0, max: 100, now: state.percent }}
+          className="h-1.5 overflow-hidden rounded-full bg-muted"
+        >
+          <View className="h-full bg-foreground" style={{ width: `${state.percent}%` }} />
+        </View>
+        <Pressable
+          onPress={pdf.cancel}
+          accessibilityRole="button"
+          className="self-start py-1 active:opacity-60"
+        >
+          <Text className="text-[13px] font-medium text-foreground">{t.importCancel}</Text>
+        </Pressable>
+      </View>
+    );
+  }
+
+  let message: string;
+  let tone = "text-muted-foreground";
+  if (state.status === "success") {
+    message = format(t.importSuccess, { file: state.fileName });
+  } else {
+    tone = "text-destructive";
+    const messages = {
+      notPdf: t.importErrorNotPdf,
+      tooLarge: t.importErrorTooLarge,
+      network: t.importErrorNetwork,
+      unauthenticated: t.importErrorUnauthenticated,
+      generic: t.importErrorGeneric,
+    } as const;
+    message =
+      state.kind === "api"
+        ? (state.message ?? messages.generic)
+        : messages[state.kind];
+  }
+
+  return (
+    <View className="gap-1">
+      <Text className={`text-[13px] ${tone}`}>{message}</Text>
+      <View className="flex-row gap-4">
+        {pdf.canRetry ? (
+          <Pressable
+            onPress={() => void pdf.retry()}
+            accessibilityRole="button"
+            className="py-1 active:opacity-60"
+          >
+            <Text className="text-[13px] font-medium text-foreground">{translations.spaces.retry}</Text>
+          </Pressable>
+        ) : null}
+        <Pressable
+          onPress={pdf.dismiss}
+          accessibilityRole="button"
+          className="py-1 active:opacity-60"
+        >
+          <Text className="text-[13px] font-medium text-foreground">{t.importDismiss}</Text>
+        </Pressable>
+      </View>
+    </View>
+  );
+}
+
+function SpaceRow({ item, pdf }: { item: Space; pdf: PdfImport }) {
+  const { translations, format } = useI18n();
+  const t = translations.spaces;
+  const rowState = pdf.state.status !== "idle" && pdf.state.spaceId === item.id ? pdf.state : null;
+
   return (
     <View className="px-5 py-4 gap-1 border-b border-border/40">
       <View className="flex-row items-center justify-between gap-3">
@@ -33,6 +124,23 @@ function SpaceRow({ item }: { item: Space }) {
         <Text numberOfLines={2} className="text-[14px] text-muted-foreground">
           {item.description}
         </Text>
+      ) : null}
+      <PermissionGate when={pdf.canImport}>
+        <Pressable
+          onPress={() => void pdf.importInto(item)}
+          disabled={pdf.isBusy}
+          accessibilityRole="button"
+          accessibilityLabel={format(t.importPdfLabel, { name: item.name })}
+          className="mt-2 flex-row items-center gap-1.5 self-start rounded-lg bg-secondary px-3 py-2 active:opacity-60 disabled:opacity-40"
+        >
+          <Icon icon={Upload} className="w-4 h-4 text-foreground" />
+          <Text className="text-[14px] text-foreground">{t.importPdf}</Text>
+        </Pressable>
+      </PermissionGate>
+      {rowState ? (
+        <View className="mt-1">
+          <ImportStatus pdf={pdf} state={rowState} />
+        </View>
       ) : null}
     </View>
   );
@@ -73,6 +181,7 @@ function StateMessage({
 
 export function SpacesView() {
   const vm = useSpacesViewModel();
+  const pdf = usePdfImportViewModel();
   const { translations, format } = useI18n();
   const t = translations.spaces;
 
@@ -157,7 +266,8 @@ export function SpacesView() {
       <FlatList
         data={vm.spaces}
         keyExtractor={(item) => item.id}
-        renderItem={({ item }) => <SpaceRow item={item} />}
+        extraData={pdf.state}
+        renderItem={({ item }) => <SpaceRow item={item} pdf={pdf} />}
         ListHeaderComponent={searchBox}
         ListEmptyComponent={empty}
         keyboardShouldPersistTaps="handled"
