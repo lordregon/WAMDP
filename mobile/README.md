@@ -79,3 +79,13 @@ mobile/src/
 - **Internationalization (`src/i18n/`)**: French (`fr`) is configured as the primary language (§6) with English (`en`) supported. Tapping the language row in Settings toggles `FR` / `EN` and persists the choice in SQLite.
 - **Theming (`src/theme/`, `src/global.css`)**: Supports `system`, `light`, and `dark` appearances synced with Uniwind and React Navigation themes, persisted in SQLite, while keeping the original template design tokens.
 - **Permissions (`src/utils/permissions.ts`, `src/components/permission-gate.tsx`)**: Evaluates Orvia backend permission codes (`documents:create`, `documents:manage`, `documents:read`, `messages:send`, `answers:save`, `sync:execute`, etc.) so ViewModels and `<PermissionGate>` can show or hide features such as file/document import once authenticated.
+
+---
+
+## Spaces screen (#135, §4.7)
+
+`/spaces` (drawer item on native, sidebar item on web) lists the spaces the signed-in user may see. The visibility rule lives in the API (`GET /documents/spaces`); the app only fetches (`spaceService`), pages (20 per page, infinite scroll) and searches (`?search=`, debounced). It supports pull to refresh (a visible Refresh button on web), loading, empty ("No spaces yet"), error with retry, and a "no results" state for a search.
+
+Spaces are **not** cached in SQLite yet: the `spaces` table is not keyed per user, so caching belongs with the offline/sync work (per-user cache, cleared on logout).
+
+To check the visibility per user in Expo web, set `EXPO_PUBLIC_DEV_EMAIL` (API with `AUTH_DEV_TOOLS=true`) to a different demo user, restart `npm run web`, and compare the lists.
